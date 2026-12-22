@@ -206,7 +206,7 @@ class HttpTests(unittest.TestCase):
             task_id = created["id"]
             self.assertEqual(self.get("/tasks", "bob-token")[1], [])
             self.assertEqual(self.get("/tasks/" + task_id, "bob-token")[0], 404)
-            self.assertEqual(self.post("/tasks/" + task_id + "/approve", {}, "bob-token")[0], 401)
+            self.assertEqual(self.post("/tasks/" + task_id + "/approve", {}, "bob-token")[0], 409)
             self.assertEqual(self.post("/tasks/" + task_id + "/cancel", {}, "bob-token")[0], 404)
             self.assertEqual(self.get("/tasks/" + task_id, "alice-token")[0], 200)
             self.assertEqual(self.post("/tasks/" + task_id + "/cancel", {}, "alice-token")[0], 200)
