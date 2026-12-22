@@ -9,12 +9,12 @@ Requires Python 3.10+; no third-party packages.
     python agent.py
 
 ## Browser console
-Open http://127.0.0.1:8000 after starting the server. The dashboard creates mock tasks, lists recent tasks, displays audit events and lets you approve a pending simulated notification. It intentionally uses no frontend framework.\n\n## API\n- GET / — browser task console.\n- POST /tasks — JSON body: {"request":"...","steps":[{"tool":"mock","action":"echo","arguments":{}}]}
+Open http://127.0.0.1:8000 after starting the server. The dashboard creates mock tasks, can request a structured plan from the OpenAI Responses API, lists recent tasks, displays audit events and lets you approve a pending simulated notification. It intentionally uses no frontend framework.\n\n## API\n- GET / — browser task console.\n- POST /tasks/plan — JSON body: {"request":"..."}; requires OPENAI_API_KEY.\n- POST /tasks — JSON body: {"request":"...","steps":[{"tool":"mock","action":"echo","arguments":{}}]}
 - GET /health — process health check.\n- GET /tasks — list tasks.
 - GET /tasks/{id} — task and audit events.
 - POST /tasks/{id}/approve — approve the exact pending high-risk action.
 
-The mock connector supports echo (automatic) and notify (approval-gated simulation; it sends nothing). SQLite stores tasks and append-only audit events, including the next uncompleted step so approval resumes do not replay completed work. Set AGENT_DB and PORT to override defaults.
+The mock connector supports echo (automatic) and notify (approval-gated simulation; it sends nothing). SQLite stores tasks and append-only audit events, including the next uncompleted step so approval resumes do not replay completed work. Set AGENT_DB and PORT to override defaults. Set OPENAI_API_KEY to enable AI planning and OPENAI_MODEL to choose the model (defaults to gpt-6.3-astra).
 
 ## Security boundary
 The server binds to localhost. Do not expose it publicly: authentication, tenant isolation, encrypted connector credentials, real model planning and production adapters are not implemented. High-impact actions must remain approval-gated when real adapters are added.
