@@ -22,7 +22,7 @@
 - [ ] Safe cancellation and retry controls.
 
 ## Milestone 3 — Real integrations
-- [ ] Connector authorization and encrypted secret storage.
+- [x] Initial per-user plugin marketplace catalog and MCP stdio JSON-RPC client primitives.\n- [ ] Connector authorization and encrypted secret storage.
 - [ ] Start with one read-only and one reversible write integration.
 - [ ] Connector contract tests, scopes and rate limits.
 - [ ] Per-connector audit and revocation.
