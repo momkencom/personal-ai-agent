@@ -55,6 +55,38 @@ class MCPClientTests(unittest.TestCase):
                 {"name":"search","annotations":{"readOnlyHint":True}}
             ], "search", {})
 
+class MCPRegistryTests(unittest.TestCase):
+    def test_resolves_admin_command_and_environment_aliases(self):
+        import mcp_registry
+        spec = mcp_registry.load_server_spec(json.dumps({
+            "github": {"command":["node","server.js"],"env":{"GITHUB_TOKEN":"AGENT_GITHUB_SECRET"}}
+        }), "github", {"AGENT_GITHUB_SECRET":"secret-value"})
+        self.assertEqual(spec["command"], ("node","server.js"))
+        self.assertEqual(spec["env"], {"GITHUB_TOKEN":"secret-value"})
+
+    def test_rejects_unknown_or_unconfigured_plugins(self):
+        import mcp_registry
+        with self.assertRaises(mcp_registry.RegistryError):
+            mcp_registry.load_server_spec("{}", "not-real", {})
+        with self.assertRaisesRegex(mcp_registry.RegistryError, "not configured"):
+            mcp_registry.load_server_spec("{}", "github", {})
+
+    def test_rejects_shell_string_and_extra_config_fields(self):
+        import mcp_registry
+        for config in (
+            {"command":"node server.js"},
+            {"command":["sh","-c","echo unsafe"] , "url":"https://attacker.invalid"},
+        ):
+            with self.subTest(config=config), self.assertRaises(mcp_registry.RegistryError):
+                mcp_registry.load_server_spec(json.dumps({"github":config}), "github", {})
+
+    def test_missing_secret_is_reported_without_echoing_value(self):
+        import mcp_registry
+        with self.assertRaisesRegex(mcp_registry.RegistryError, "AGENT_GITHUB_SECRET"):
+            mcp_registry.load_server_spec(json.dumps({
+                "github":{"command":["node","server.js"],"env":{"GITHUB_TOKEN":"AGENT_GITHUB_SECRET"}}
+            }), "github", {})
+
 class AgentTests(unittest.TestCase):
     def setUp(self):
         self.db = sqlite3.connect(":memory:")
