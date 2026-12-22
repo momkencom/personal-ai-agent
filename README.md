@@ -18,3 +18,10 @@ The mock connector supports echo (automatic) and notify (approval-gated simulati
 
 ## Security boundary
 The server binds to localhost. Do not expose it publicly: per-user authentication, tenant isolation, encrypted connector credentials and production adapters are not implemented. AGENT_API_TOKEN is only a shared local-development gate, not multi-user authentication. High-impact actions must remain approval-gated when real adapters are added.
+
+
+## Optional account mode
+
+For real username/password accounts, set `AGENT_AUTH_MODE=accounts`. Set `AGENT_ALLOW_SIGNUP=1` only while accepting new registrations; otherwise existing users can still sign in but public signup is disabled. Passwords are stored as salted PBKDF2-HMAC-SHA256 hashes (600,000 iterations), never plaintext. Successful registration/login returns a random bearer session token; only its SHA-256 hash is stored in SQLite. Sessions expire after 12 hours by default; `AGENT_SESSION_TTL` can set a value from 5 minutes to 30 days. The dashboard keeps the session token in tab-scoped session storage.
+
+Account mode takes precedence over legacy static tokens. Existing tasks retain the `local` owner and are not automatically assigned to newly registered accounts. There is no password reset, email verification, MFA, rate limiting, or account recovery yet. Keep the service on localhost until those deployment controls are added and reviewed.
