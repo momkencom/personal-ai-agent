@@ -1,4 +1,4 @@
-import hashlib, json, os, sqlite3, tempfile, threading, unittest
+import hashlib, io, json, os, sqlite3, tempfile, threading, unittest
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from unittest.mock import patch
@@ -6,7 +6,7 @@ import agent
 
 class MCPClientTests(unittest.TestCase):
     def test_initialize_negotiates_and_sends_initialized_notification(self):
-        reader = io.StringIO(json.dumps({"jsonrpc":"2.0","id":1,"result":{"protocolVersion":mcp_client.PROTOCOL_VERSION}}) + "\\n")
+        reader = io.StringIO(json.dumps({"jsonrpc":"2.0","id":1,"result":{"protocolVersion":mcp_client.PROTOCOL_VERSION}}) + "\n")
         writer = io.StringIO()
         result = mcp_client.initialize(reader, writer)
         self.assertEqual(result["protocolVersion"], mcp_client.PROTOCOL_VERSION)
@@ -17,14 +17,14 @@ class MCPClientTests(unittest.TestCase):
 
     def test_list_and_call_mcp_tools(self):
         reader = io.StringIO(
-            json.dumps({"jsonrpc":"2.0","id":7,"result":{"tools":[{"name":"search"}]}}) + "\\n" +
-            json.dumps({"jsonrpc":"2.0","id":8,"result":{"content":[{"type":"text","text":"ok"}]}}) + "\\n")
+            json.dumps({"jsonrpc":"2.0","id":7,"result":{"tools":[{"name":"search"}]}}) + "\n" +
+            json.dumps({"jsonrpc":"2.0","id":8,"result":{"content":[{"type":"text","text":"ok"}]}}) + "\n")
         writer = io.StringIO()
         self.assertEqual(mcp_client.list_tools(reader, writer), [{"name":"search"}])
         self.assertEqual(mcp_client.call_tool(reader, writer, "search", {"q":"test"}, 8)["content"][0]["text"], "ok")
 
     def test_mcp_errors_and_invalid_arguments(self):
-        reader = io.StringIO(json.dumps({"jsonrpc":"2.0","id":1,"error":{"message":"denied"}}) + "\\n")
+        reader = io.StringIO(json.dumps({"jsonrpc":"2.0","id":1,"error":{"message":"denied"}}) + "\n")
         with self.assertRaisesRegex(mcp_client.MCPError, "denied"):
             mcp_client.request(reader, io.StringIO(), "tools/list", {})
         with self.assertRaises(ValueError):
