@@ -11,7 +11,7 @@
 - [x] Validated task/plan contract (initial allowlisted mock actions).
 - [x] Allowlisted mock connector.
 - [x] Initial approval gate for high-risk mock actions.
-- [ ] Sequential executor with persisted progress; timeouts and durable idempotency still pending.
+- [x] Sequential executor with persisted progress; timeouts and durable idempotency still pending.
 - [ ] Expand automated tests and add HTTP-level lifecycle coverage.
 
 ## Milestone 2 — First usable interface
