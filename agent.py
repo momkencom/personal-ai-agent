@@ -10,7 +10,9 @@ HIGH_RISK = {"notify"}
 def connect():
     db = sqlite3.connect(DB)
     db.row_factory = sqlite3.Row
-    db.execute("CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, request TEXT NOT NULL, plan TEXT NOT NULL, status TEXT NOT NULL, approved TEXT)")
+    db.execute("CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, request TEXT NOT NULL, plan TEXT NOT NULL, status TEXT NOT NULL, approved TEXT, next_step INTEGER NOT NULL DEFAULT 0)")
+    if "next_step" not in {row["name"] for row in db.execute("PRAGMA table_info(tasks)")}:
+        db.execute("ALTER TABLE tasks ADD COLUMN next_step INTEGER NOT NULL DEFAULT 0")
     db.execute("CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY, task_id TEXT NOT NULL, event TEXT NOT NULL, detail TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)")
     return db
 
@@ -35,15 +37,19 @@ def plan_task(request, steps):
 def execute(db, task):
     plan = json.loads(task["plan"])
     results = []
-    for index, step in enumerate(plan):
+    approved = task["approved"]
+    for index in range(task["next_step"], len(plan)):
+        step = plan[index]
         fingerprint = hashlib.sha256(json.dumps([index, step], sort_keys=True).encode()).hexdigest()
         action = step["action"]
-        if action in HIGH_RISK and task["approved"] != fingerprint:
+        if action in HIGH_RISK and approved != fingerprint:
             db.execute("UPDATE tasks SET status='waiting_approval' WHERE id=?", (task["id"],))
             record(db, task["id"], "approval_required", {"step": index, "action": action, "fingerprint": fingerprint})
             return {"status": "waiting_approval", "step": index}
         result = {"accepted": True} if action == "echo" else {"simulated": True, "message": "No message was sent."}
         results.append(result)
+        db.execute("UPDATE tasks SET next_step=?,approved=NULL WHERE id=?", (index + 1, task["id"]))
+        approved = None
         record(db, task["id"], "step_succeeded", {"step": index, "action": action, "result": result})
     db.execute("UPDATE tasks SET status='succeeded' WHERE id=?", (task["id"],))
     record(db, task["id"], "task_succeeded", {"steps": len(results)})
@@ -65,7 +71,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.startswith("/tasks/"):
             task_id = self.path.split("/")[2]
             with connect() as db:
-                task = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
+                task = db.execute("SELECT id,request,status,next_step FROM tasks WHERE id=?", (task_id,)).fetchone()
                 if not task:
                     return self.respond(404, {"error": "task not found"})
                 events = db.execute("SELECT event,detail,created_at FROM audit WHERE task_id=? ORDER BY id", (task_id,)).fetchall()
