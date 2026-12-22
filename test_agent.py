@@ -18,6 +18,16 @@ class MCPClientTests(unittest.TestCase):
         self.assertEqual(messages[1], {"jsonrpc":"2.0","method":"notifications/initialized"})
         self.assertNotIn("id", messages[1])
 
+    def test_initialize_and_tools_list_accept_distinct_request_ids(self):
+        reader = io.StringIO(
+            json.dumps({"jsonrpc":"2.0","id":11,"result":{"protocolVersion":mcp_client.PROTOCOL_VERSION}}) + "\n" +
+            json.dumps({"jsonrpc":"2.0","id":12,"result":{"tools":[]}}) + "\n")
+        writer = io.StringIO()
+        mcp_client.initialize(reader, writer, request_id=11)
+        self.assertEqual(mcp_client.list_tools(reader, writer, request_id=12), [])
+        requests = [json.loads(line) for line in writer.getvalue().splitlines()]
+        self.assertEqual([requests[0]["id"], requests[2]["id"]], [11, 12])
+
     def test_list_and_call_mcp_tools(self):
         reader = io.StringIO(
             json.dumps({"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search"}]}}) + "\n" +
