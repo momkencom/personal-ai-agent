@@ -61,6 +61,8 @@ def execute(db, task):
 
 
 def generate_plan(request):
+    if not isinstance(request, str) or not request.strip():
+        raise ValueError("request must be a non-empty string")
     if not os.getenv("OPENAI_API_KEY"):
         raise RuntimeError("OPENAI_API_KEY is not configured")
     schema = {
@@ -143,7 +145,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(200, [dict(row) for row in rows])
         if self.path.startswith("/tasks/"):
             task_id = self.path.split("/")[2]
-            with connect() as db:
+            with closing(connect()) as db, db:
                 task = db.execute("SELECT id,request,status,next_step FROM tasks WHERE id=?", (task_id,)).fetchone()
                 if not task:
                     return self.respond(404, {"error": "task not found"})
