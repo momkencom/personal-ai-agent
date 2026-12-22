@@ -29,7 +29,7 @@ def load_server_spec(registry_json, plugin_id, environ):
         raise RegistryError("server config may contain only command and env")
     command = config.get("command")
     if (not isinstance(command, list) or not 1 <= len(command) <= 32 or
-            any(not isinstance(part, str) or not part or "\\0" in part for part in command)):
+            any(not isinstance(part, str) or not part or "\0" in part for part in command)):
         raise RegistryError("command must be a non-empty argv array of at most 32 strings")
     mapping = config.get("env", {})
     if not isinstance(mapping, dict):
