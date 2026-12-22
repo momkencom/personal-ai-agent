@@ -212,6 +212,40 @@ class HttpTests(unittest.TestCase):
             self.assertEqual(self.post("/tasks/" + task_id + "/cancel", {}, "alice-token")[0], 200)
             self.assertEqual(self.get("/tasks")[0], 401)
 
+    def test_account_registration_login_logout_and_task_scope(self):
+        env = {"AGENT_AUTH_MODE": "accounts", "AGENT_ALLOW_SIGNUP": "1"}
+        with patch.dict(os.environ, env, clear=True):
+            status, registered = self.post("/auth/register", {
+                "username": "alice", "password": "correct horse battery staple"
+            })
+            self.assertEqual(status, 201)
+            token = registered["token"]
+            self.assertEqual(self.get("/tasks", token)[0], 200)
+            self.assertEqual(self.post("/tasks", {"request":"private", "steps":[
+                {"tool":"mock","action":"echo","arguments":{"message":"hi"}}
+            ]}, token)[0], 201)
+            self.assertEqual(self.post("/auth/login", {
+                "username": "ALICE", "password": "wrong password"
+            })[0], 401)
+            status, logged_in = self.post("/auth/login", {
+                "username": "ALICE", "password": "correct horse battery staple"
+            })
+            self.assertEqual(status, 200)
+            self.assertEqual(self.get("/tasks", logged_in["token"])[1][0]["request"], "private")
+            self.assertEqual(self.post("/auth/logout", {}, token)[0], 200)
+            self.assertEqual(self.get("/tasks", token)[0], 401)
+            self.assertEqual(self.get("/tasks", logged_in["token"])[0], 200)
+
+    def test_account_signup_is_opt_in_and_password_policy_enforced(self):
+        with patch.dict(os.environ, {"AGENT_AUTH_MODE":"accounts"}, clear=True):
+            self.assertEqual(self.post("/auth/register", {
+                "username":"alice", "password":"correct horse battery staple"
+            })[0], 403)
+        with patch.dict(os.environ, {"AGENT_AUTH_MODE":"accounts", "AGENT_ALLOW_SIGNUP":"1"}, clear=True):
+            self.assertEqual(self.post("/auth/register", {
+                "username":"ab", "password":"short"
+            })[0], 400)
+
     def test_dashboard_is_served(self):
         with urlopen(self.base + "/") as response:
             self.assertEqual(response.status, 200)
