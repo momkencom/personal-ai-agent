@@ -17,7 +17,7 @@ class AgentTests(unittest.TestCase):
 
     def add_task(self, task_id, steps):
         plan = agent.plan_task("test task", steps)
-        self.db.execute("INSERT INTO tasks VALUES(?,?,?,'planned',NULL,0)",
+        self.db.execute("INSERT INTO tasks VALUES(?,?,?,'planned',NULL,0,'local')",
                         (task_id, "test task", json.dumps(plan)))
         return self.db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
 
