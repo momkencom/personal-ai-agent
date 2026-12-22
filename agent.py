@@ -60,6 +60,17 @@ def execute(db, task):
     return {"status": "succeeded", "results": results}
 
 
+
+def cancel_task(db, task_id):
+    task = db.execute("SELECT status FROM tasks WHERE id=?", (task_id,)).fetchone()
+    if not task:
+        return 404, {"error": "task not found"}
+    if task["status"] != "waiting_approval":
+        return 409, {"error": "only tasks waiting for approval can be cancelled"}
+    db.execute("UPDATE tasks SET status='cancelled' WHERE id=?", (task_id,))
+    record(db, task_id, "task_cancelled", {})
+    return 200, {"status": "cancelled"}
+
 def generate_plan(request):
     if not isinstance(request, str) or not request.strip():
         raise ValueError("request must be a non-empty string")
@@ -173,6 +184,9 @@ class Handler(BaseHTTPRequestHandler):
                     task = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
                     return self.respond(201, {"id": task_id, "plan_summary": summary, **execute(db, task)})
                 parts = self.path.strip("/").split("/")
+                if len(parts) == 3 and parts[0] == "tasks" and parts[2] == "cancel":
+                    status, result = cancel_task(db, parts[1])
+                    return self.respond(status, result)
                 if len(parts) == 3 and parts[0] == "tasks" and parts[2] == "approve":
                     task = db.execute("SELECT * FROM tasks WHERE id=?", (parts[1],)).fetchone()
                     if not task or task["status"] != "waiting_approval":
