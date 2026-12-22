@@ -1,8 +1,35 @@
-import hashlib, json, os, sqlite3, tempfile, threading, unittest
+import hashlib, io, json, os, sqlite3, tempfile, threading, unittest
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from unittest.mock import patch
 import agent
+import mcp_client
+
+class MCPClientTests(unittest.TestCase):
+    def test_initialize_negotiates_and_sends_initialized_notification(self):
+        reader = io.StringIO(json.dumps({"jsonrpc":"2.0","id":1,"result":{"protocolVersion":mcp_client.PROTOCOL_VERSION}}) + "\n")
+        writer = io.StringIO()
+        result = mcp_client.initialize(reader, writer)
+        self.assertEqual(result["protocolVersion"], mcp_client.PROTOCOL_VERSION)
+        messages = [json.loads(line) for line in writer.getvalue().splitlines()]
+        self.assertEqual(messages[0]["method"], "initialize")
+        self.assertEqual(messages[1], {"jsonrpc":"2.0","method":"notifications/initialized"})
+        self.assertNotIn("id", messages[1])
+
+    def test_list_and_call_mcp_tools(self):
+        reader = io.StringIO(
+            json.dumps({"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search"}]}}) + "\n" +
+            json.dumps({"jsonrpc":"2.0","id":8,"result":{"content":[{"type":"text","text":"ok"}]}}) + "\n")
+        writer = io.StringIO()
+        self.assertEqual(mcp_client.list_tools(reader, writer), [{"name":"search"}])
+        self.assertEqual(mcp_client.call_tool(reader, writer, "search", {"q":"test"}, 8)["content"][0]["text"], "ok")
+
+    def test_mcp_errors_and_invalid_arguments(self):
+        reader = io.StringIO(json.dumps({"jsonrpc":"2.0","id":1,"error":{"message":"denied"}}) + "\n")
+        with self.assertRaisesRegex(mcp_client.MCPError, "denied"):
+            mcp_client.request(reader, io.StringIO(), "tools/list", {})
+        with self.assertRaises(ValueError):
+            mcp_client.call_tool(io.StringIO(), io.StringIO(), "search", [])
 
 class AgentTests(unittest.TestCase):
     def setUp(self):
@@ -159,6 +186,20 @@ class HttpTests(unittest.TestCase):
                 return response.status, json.loads(response.read())
         except HTTPError as error:
             return error.code, json.loads(error.read())
+
+    def test_plugin_marketplace_catalog_and_installation_are_user_scoped(self):
+        users = json.dumps({"alice-token": "alice", "bob-token": "bob"})
+        with patch.dict(os.environ, {"AGENT_USER_TOKENS": users}, clear=True):
+            status, catalog = self.get("/plugins")
+            self.assertEqual(status, 200)
+            self.assertIn("gmail", [plugin["id"] for plugin in catalog])
+            self.assertEqual(self.get("/plugins/installed", "alice-token")[1], [])
+            self.assertEqual(self.post("/plugins/gmail/install", {}, "alice-token")[0], 200)
+            self.assertEqual([x["plugin_id"] for x in self.get("/plugins/installed", "alice-token")[1]], ["gmail"])
+            self.assertEqual(self.get("/plugins/installed", "bob-token")[1], [])
+            self.assertEqual(self.post("/plugins/unknown/install", {}, "alice-token")[0], 404)
+            self.assertEqual(self.post("/plugins/gmail/uninstall", {}, "alice-token")[0], 200)
+            self.assertEqual(self.get("/plugins/installed", "alice-token")[1], [])
 
     def test_health_endpoint(self):
         with urlopen(self.base + "/health") as response:
