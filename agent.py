@@ -9,6 +9,12 @@ from urllib.request import Request, urlopen
 from uuid import uuid4
 
 DB = os.getenv("AGENT_DB", "agent.db")
+PLUGIN_CATALOG = [
+    {"id": "gmail", "name": "Gmail", "category": "productivity", "protocol": "MCP", "description": "Email search, reading and drafting through an authorized MCP server.", "status": "catalog"},
+    {"id": "github", "name": "GitHub", "category": "development", "protocol": "MCP", "description": "Repository, issue and pull request workflows through an authorized MCP server.", "status": "catalog"},
+    {"id": "google-calendar", "name": "Google Calendar", "category": "productivity", "protocol": "MCP", "description": "Calendar events and scheduling through an authorized MCP server.", "status": "catalog"},
+    {"id": "slack", "name": "Slack", "category": "communication", "protocol": "MCP", "description": "Workspace search and messaging through an authorized MCP server.", "status": "catalog"}
+]
 HIGH_RISK = {"notify"}
 
 def connect():
@@ -23,6 +29,7 @@ def connect():
     db.execute("CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE COLLATE NOCASE, salt BLOB NOT NULL, password_hash BLOB NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)")
     db.execute("CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires_at INTEGER NOT NULL)")
     db.execute("CREATE TABLE IF NOT EXISTS login_attempts (ip TEXT NOT NULL, username TEXT NOT NULL, attempted_at INTEGER NOT NULL)")
+    db.execute("CREATE TABLE IF NOT EXISTS plugin_installs (user_id TEXT NOT NULL, plugin_id TEXT NOT NULL, installed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(user_id, plugin_id))")
     db.execute("CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY, task_id TEXT NOT NULL, event TEXT NOT NULL, detail TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)")
     return db
 
@@ -237,6 +244,16 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(payload, dict):
                 return self.respond(400, {"error": "JSON body must be an object"})
             with closing(connect()) as db, db:
+                if self.path.startswith("/plugins/") and self.path.endswith("/install"):
+                    plugin_id = self.path.split("/")[2]
+                    if plugin_id not in {item["id"] for item in PLUGIN_CATALOG}:
+                        return self.respond(404, {"error": "plugin not found"})
+                    db.execute("INSERT OR IGNORE INTO plugin_installs(user_id,plugin_id) VALUES(?,?)", (user_id, plugin_id))
+                    return self.respond(200, {"status": "installed", "plugin_id": plugin_id})
+                if self.path.startswith("/plugins/") and self.path.endswith("/uninstall"):
+                    plugin_id = self.path.split("/")[2]
+                    db.execute("DELETE FROM plugin_installs WHERE user_id=? AND plugin_id=?", (user_id, plugin_id))
+                    return self.respond(200, {"status": "uninstalled", "plugin_id": plugin_id})
                 if self.path == "/auth/register":
                     if os.getenv("AGENT_AUTH_MODE") != "accounts" or os.getenv("AGENT_ALLOW_SIGNUP") != "1":
                         return self.respond(403, {"error": "account registration is disabled"})
