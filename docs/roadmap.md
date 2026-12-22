@@ -6,7 +6,7 @@
 - [x] Select and document the implementation stack after repository inspection (Python stdlib MVP).
 
 ## Milestone 1 — Safe vertical slice
-- [x] Backend app and health endpoint.
+- [x] Backend app and health endpoint.\n- [x] Optional OpenAI Responses API structured planner (mock tool only).
 - [x] Minimal SQLite task/audit schema with an additive progress-column migration.
 - [x] Validated task/plan contract (initial allowlisted mock actions).
 - [x] Allowlisted mock connector.
@@ -17,7 +17,7 @@
 ## Milestone 2 — First usable interface
 - [ ] Authentication and user-scoped task API.
 - [ ] Web chat/task submission.
-- [ ] Dashboard with task timeline and approval inbox.
+- [x] Minimal dashboard with task history, audit details and approval action.
 - [ ] Safe cancellation and retry controls.
 
 ## Milestone 3 — Real integrations
