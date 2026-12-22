@@ -195,7 +195,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
     def do_GET(self):
-        user_id = self.authenticated_user() if self.path not in {"/", "/health"} else "local"
+        user_id = self.authenticated_user() if self.path not in {"/", "/health", "/auth/mode"} else "local"
         if user_id is None:
             return self.unauthorized()
         if self.path == "/":
@@ -207,6 +207,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.wfile.write(body)
         if self.path == "/health":
             return self.respond(200, {"status": "ok"})
+        if self.path == "/auth/mode":
+            return self.respond(200, {"accounts": os.getenv("AGENT_AUTH_MODE") == "accounts",
+                                      "signup": os.getenv("AGENT_ALLOW_SIGNUP") == "1"})
         if self.path == "/tasks":
             with closing(connect()) as db, db:
                 rows = db.execute("SELECT id,request,status FROM tasks WHERE owner_id=? ORDER BY rowid DESC", (user_id,)).fetchall()
