@@ -1,5 +1,6 @@
 import hashlib, json, os, sqlite3, tempfile, threading, unittest
 from urllib.request import urlopen
+from unittest.mock import patch
 import agent
 
 class AgentTests(unittest.TestCase):
@@ -49,6 +50,34 @@ class AgentTests(unittest.TestCase):
     def test_unregistered_tool_is_rejected(self):
         with self.assertRaises(ValueError):
             agent.plan_task("bad", [{"tool":"shell","action":"run","arguments":{}}])
+
+    def test_ai_planner_requires_api_key(self):
+        with patch.dict(os.environ, {}, clear=True):
+            with self.assertRaisesRegex(RuntimeError, "OPENAI_API_KEY"):
+                agent.generate_plan("organize my day")
+
+    def test_ai_planner_validates_structured_output(self):
+        output = {"summary": "Safe preview", "steps": [
+            {"tool": "mock", "action": "echo", "arguments": {"message": "Preview only"}}
+        ]}
+        response_data = {"status": "completed", "output": [
+            {"type": "message", "content": [
+                {"type": "output_text", "text": json.dumps(output)}
+            ]}
+        ]}
+        class FakeResponse:
+            def __enter__(self):
+                return self
+            def __exit__(self, *_):
+                pass
+            def read(self):
+                return json.dumps(response_data).encode()
+        with patch.dict(os.environ, {"OPENAI_API_KEY": "test"}), patch(
+            "agent.urlopen", return_value=FakeResponse()
+        ):
+            plan, summary = agent.generate_plan("organize my day")
+        self.assertEqual(summary, "Safe preview")
+        self.assertEqual(plan[0]["action"], "echo")
 
     def test_existing_database_gets_progress_column(self):
         with tempfile.TemporaryDirectory() as directory:
