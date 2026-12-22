@@ -137,6 +137,15 @@ class HttpTests(unittest.TestCase):
         agent.DB = cls.previous_db
         cls.temp.cleanup()
 
+    def get(self, path, token=None):
+        headers = {"Authorization": "Bearer " + token} if token else {}
+        request = Request(self.base + path, headers=headers)
+        try:
+            with urlopen(request) as response:
+                return response.status, json.loads(response.read())
+        except HTTPError as error:
+            return error.code, {}
+
     def post(self, path, payload):
         request = Request(
             self.base + path, data=json.dumps(payload).encode(),
@@ -176,6 +185,12 @@ class HttpTests(unittest.TestCase):
             status, result = self.post("/tasks/plan", {"request":"plan something"})
         self.assertEqual(status, 503)
         self.assertIn("OPENAI_API_KEY", result["error"])
+
+    def test_optional_bearer_token_protects_api(self):
+        with patch.dict(os.environ, {"AGENT_API_TOKEN": "secret-token"}):
+            self.assertEqual(self.get("/tasks")[0], 401)
+            self.assertEqual(self.get("/tasks", "secret-token")[0], 200)
+            self.assertEqual(self.get("/health")[0], 200)
 
     def test_dashboard_is_served(self):
         with urlopen(self.base + "/") as response:
