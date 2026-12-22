@@ -12,7 +12,7 @@
 - [x] Allowlisted mock connector.
 - [x] Initial approval gate for high-risk mock actions.
 - [x] Sequential executor with persisted progress; timeouts and durable idempotency still pending.
-- [ ] Expand automated tests and add HTTP-level lifecycle coverage.
+- [x] Unit, planner, migration, and HTTP task-lifecycle tests.
 
 ## Milestone 2 — First usable interface
 - [ ] Authentication and user-scoped task API.
