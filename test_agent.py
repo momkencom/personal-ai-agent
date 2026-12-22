@@ -1,5 +1,6 @@
 import hashlib, json, os, sqlite3, tempfile, threading, unittest
-from urllib.request import urlopen
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 from unittest.mock import patch
 import agent
 
@@ -137,13 +138,13 @@ class HttpTests(unittest.TestCase):
         cls.temp.cleanup()
 
     def post(self, path, payload):
-        request = __import__("urllib.request", fromlist=["Request"]).Request(
+        request = Request(
             self.base + path, data=json.dumps(payload).encode(),
             headers={"Content-Type": "application/json"}, method="POST")
         try:
             with urlopen(request) as response:
                 return response.status, json.loads(response.read())
-        except __import__("urllib.error", fromlist=["HTTPError"]).HTTPError as error:
+        except HTTPError as error:
             return error.code, json.loads(error.read())
 
     def test_health_endpoint(self):
