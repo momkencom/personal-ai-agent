@@ -239,6 +239,19 @@ class HttpTests(unittest.TestCase):
             self.assertEqual(self.get("/tasks", token)[0], 401)
             self.assertEqual(self.get("/tasks", logged_in["token"])[0], 200)
 
+    def test_login_throttles_after_five_failed_attempts(self):
+        with patch.dict(os.environ, {"AGENT_AUTH_MODE":"accounts", "AGENT_ALLOW_SIGNUP":"1"}, clear=True):
+            self.assertEqual(self.post("/auth/register", {
+                "username":"throttle-user", "password":"correct horse battery staple"
+            })[0], 201)
+            for _ in range(5):
+                self.assertEqual(self.post("/auth/login", {
+                    "username":"throttle-user", "password":"incorrect password"
+                })[0], 401)
+            self.assertEqual(self.post("/auth/login", {
+                "username":"throttle-user", "password":"correct horse battery staple"
+            })[0], 429)
+
     def test_expired_account_session_is_rejected(self):
         with patch.dict(os.environ, {"AGENT_AUTH_MODE":"accounts", "AGENT_ALLOW_SIGNUP":"1"}, clear=True):
             status, account = self.post("/auth/register", {
