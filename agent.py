@@ -42,7 +42,7 @@ def execute(db, task):
             db.execute("UPDATE tasks SET status='waiting_approval' WHERE id=?", (task["id"],))
             record(db, task["id"], "approval_required", {"step": index, "action": action, "fingerprint": fingerprint})
             return {"status": "waiting_approval", "step": index}
-        result = {"accepted": True, "echo": step["arguments"]} if action == "echo" else {"simulated": True, "message": "No message was sent."}
+        result = {"accepted": True} if action == "echo" else {"simulated": True, "message": "No message was sent."}
         results.append(result)
         record(db, task["id"], "step_succeeded", {"step": index, "action": action, "result": result})
     db.execute("UPDATE tasks SET status='succeeded' WHERE id=?", (task["id"],))
@@ -88,7 +88,8 @@ class Handler(BaseHTTPRequestHandler):
                     if not task or task["status"] != "waiting_approval":
                         return self.respond(409, {"error": "no pending approval"})
                     plan = json.loads(task["plan"])
-                    index = next((i for i, s in enumerate(plan) if s["action"] in HIGH_RISK), None)
+                    pending = db.execute("SELECT detail FROM audit WHERE task_id=? AND event='approval_required' ORDER BY id DESC LIMIT 1", (parts[1],)).fetchone()
+                    index = json.loads(pending["detail"])["step"] if pending else None
                     if index is None:
                         return self.respond(409, {"error": "no approvable action"})
                     fingerprint = hashlib.sha256(json.dumps([index, plan[index]], sort_keys=True).encode()).hexdigest()
