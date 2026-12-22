@@ -3,16 +3,16 @@
 ## Milestone 0 — Product foundation
 - [x] Define product direction and initial architecture.
 - [x] Define autonomy and security guardrails.
-- [ ] Select and document the implementation stack after repository inspection.
+- [x] Select and document the implementation stack after repository inspection (Python stdlib MVP).
 
 ## Milestone 1 — Safe vertical slice
-- [ ] Backend app and health endpoint.
-- [ ] Database schema and migrations for tasks, steps, approvals and audit events.
-- [ ] Typed task/plan/policy contracts.
-- [ ] Mock connector and capability registry.
-- [ ] Policy engine with allow/deny/approval outcomes.
-- [ ] Sequential executor with timeouts and idempotency.
-- [ ] Unit and integration tests for the full task lifecycle.
+- [x] Backend app and health endpoint.
+- [x] Minimal SQLite task/audit schema with an additive progress-column migration.
+- [x] Validated task/plan contract (initial allowlisted mock actions).
+- [x] Allowlisted mock connector.
+- [x] Initial approval gate for high-risk mock actions.
+- [ ] Sequential executor with persisted progress; timeouts and durable idempotency still pending.
+- [ ] Expand automated tests and add HTTP-level lifecycle coverage.
 
 ## Milestone 2 — First usable interface
 - [ ] Authentication and user-scoped task API.
