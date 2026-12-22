@@ -1,4 +1,4 @@
-import hashlib, json, os, sqlite3, tempfile, unittest
+import hashlib, json, os, sqlite3, tempfile, threading, unittest\nfrom urllib.request import urlopen
 import agent
 
 class AgentTests(unittest.TestCase):
@@ -64,6 +64,30 @@ class AgentTests(unittest.TestCase):
                 self.assertIn("next_step", columns)
             finally:
                 agent.DB = previous
+
+class HttpTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.server = agent.HTTPServer(("127.0.0.1", 0), agent.Handler)
+        cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
+        cls.thread.start()
+        cls.base = "http://127.0.0.1:" + str(cls.server.server_port)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+        cls.thread.join()
+
+    def test_health_endpoint(self):
+        with urlopen(self.base + "/health") as response:
+            self.assertEqual(response.status, 200)
+            self.assertIn('"status": "ok"', response.read().decode())
+
+    def test_dashboard_is_served(self):
+        with urlopen(self.base + "/") as response:
+            self.assertEqual(response.status, 200)
+            self.assertIn("Personal AI Agent", response.read().decode())
 
 if __name__ == "__main__":
     unittest.main()
