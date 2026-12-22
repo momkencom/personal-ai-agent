@@ -40,7 +40,7 @@ class MCPClientTests(unittest.TestCase):
         self.assertEqual(writer.getvalue(), "")
 
     def test_read_only_policy_allows_explicit_read_only_tool(self):
-        reader = io.StringIO(json.dumps({"jsonrpc":"2.0","id":7,"result":{"content":[{"type":"text","text":"ok"}]}}) + "\\n")
+        reader = io.StringIO(json.dumps({"jsonrpc":"2.0","id":7,"result":{"content":[{"type":"text","text":"ok"}]}}) + "\n")
         writer = io.StringIO()
         result = mcp_client.call_read_only_tool(reader, writer, [
             {"name":"search_mail","annotations":{"readOnlyHint":True}}
