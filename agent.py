@@ -1,6 +1,7 @@
 """Minimal, dependency-free task API for the Personal AI Agent MVP."""
 from __future__ import annotations
 import hashlib, json, os, sqlite3
+from contextlib import closing
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from uuid import uuid4
 
@@ -64,8 +65,10 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
     def do_GET(self):
+        if self.path == "/health":
+            return self.respond(200, {"status": "ok"})
         if self.path == "/tasks":
-            with connect() as db:
+            with closing(connect()) as db, db:
                 rows = db.execute("SELECT id,request,status FROM tasks ORDER BY rowid DESC").fetchall()
                 return self.respond(200, [dict(row) for row in rows])
         if self.path.startswith("/tasks/"):
