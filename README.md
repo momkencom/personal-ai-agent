@@ -25,3 +25,19 @@ The server binds to localhost. Do not expose it publicly: per-user authenticatio
 For real username/password accounts, set `AGENT_AUTH_MODE=accounts`. Set `AGENT_ALLOW_SIGNUP=1` only while accepting new registrations; otherwise existing users can still sign in but public signup is disabled. Passwords are stored as salted PBKDF2-HMAC-SHA256 hashes (600,000 iterations), never plaintext. Successful registration/login returns a random bearer session token; only its SHA-256 hash is stored in SQLite. Sessions expire after 12 hours by default; `AGENT_SESSION_TTL` can set a value from 5 minutes to 30 days. The dashboard keeps the session token in tab-scoped session storage.
 
 Account mode takes precedence over legacy static tokens. Existing tasks retain the `local` owner and are not automatically assigned to newly registered accounts. Sign-in is throttled after five failed attempts for the same username and client IP within 15 minutes. There is no password reset, email verification, MFA, distributed rate limiting, or account recovery yet. Keep the service on localhost until those deployment controls are added and reviewed.
+
+## Plugin marketplace (MCP foundation)
+
+The authenticated API exposes a small built-in catalog at `GET /plugins`, and
+per-user install state at `GET /plugins/installed`. Install or remove catalog
+entries with `POST /plugins/{id}/install` and
+`POST /plugins/{id}/uninstall`. The initial catalog includes Gmail, GitHub,
+Google Calendar and Slack. Installation records a user's choice only; it does
+not authorize an external account or start a server.
+
+`mcp_client.py` provides newline-delimited JSON-RPC primitives for MCP
+initialize, tools/list and tools/call over caller-owned stdio streams. A
+trusted administrator must configure and launch each MCP server. Never accept
+server commands, environment variables or credentials from marketplace
+install requests. OAuth, encrypted per-user credentials, server lifecycle,
+tool approval policies and live provider connections are not yet implemented.
