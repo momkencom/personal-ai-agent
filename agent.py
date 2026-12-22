@@ -224,6 +224,29 @@ class Handler(BaseHTTPRequestHandler):
             with closing(connect()) as db, db:
                 rows = db.execute("SELECT plugin_id,installed_at FROM plugin_installs WHERE user_id=? ORDER BY installed_at", (user_id,)).fetchall()
                 return self.respond(200, [dict(row) for row in rows])
+        if self.path.startswith("/plugins/") and self.path.endswith("/tools"):
+            parts = self.path.strip("/").split("/")
+            if len(parts) != 3:
+                return self.respond(404, {"error": "not found"})
+            plugin_id = parts[1]
+            with closing(connect()) as db, db:
+                installed = db.execute(
+                    "SELECT 1 FROM plugin_installs WHERE user_id=? AND plugin_id=?",
+                    (user_id, plugin_id)).fetchone()
+            if not installed:
+                return self.respond(404, {"error": "plugin is not installed"})
+            try:
+                import mcp_runtime
+                tools = mcp_runtime.discover_tools(plugin_id)
+                safe_tools = [{
+                    "name": item.get("name"),
+                    "description": item.get("description", ""),
+                    "inputSchema": item.get("inputSchema", {}),
+                    "annotations": item.get("annotations", {})
+                } for item in tools if isinstance(item, dict)]
+                return self.respond(200, {"plugin_id": plugin_id, "tools": safe_tools})
+            except (RuntimeError, ValueError) as error:
+                return self.respond(503, {"error": str(error)})
         if self.path == "/tasks":
             with closing(connect()) as db, db:
                 rows = db.execute("SELECT id,request,status FROM tasks WHERE owner_id=? ORDER BY rowid DESC", (user_id,)).fetchall()
@@ -250,6 +273,25 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(payload, dict):
                 return self.respond(400, {"error": "JSON body must be an object"})
             with closing(connect()) as db, db:
+                if self.path.startswith("/plugins/") and self.path.endswith("/tools/call"):
+                    parts = self.path.strip("/").split("/")
+                    if len(parts) != 4:
+                        return self.respond(404, {"error": "not found"})
+                    plugin_id = parts[1]
+                    installed = db.execute(
+                        "SELECT 1 FROM plugin_installs WHERE user_id=? AND plugin_id=?",
+                        (user_id, plugin_id)).fetchone()
+                    if not installed:
+                        return self.respond(404, {"error": "plugin is not installed"})
+                    tool_name, arguments = payload.get("tool"), payload.get("arguments", {})
+                    if not isinstance(tool_name, str) or not tool_name or not isinstance(arguments, dict):
+                        return self.respond(400, {"error": "tool must be a name and arguments must be an object"})
+                    try:
+                        import mcp_runtime
+                        result = mcp_runtime.call_read_only(plugin_id, tool_name, arguments)
+                        return self.respond(200, {"plugin_id": plugin_id, "tool": tool_name, "result": result})
+                    except (RuntimeError, ValueError) as error:
+                        return self.respond(403, {"error": str(error)})
                 if self.path.startswith("/plugins/") and self.path.endswith("/install"):
                     plugin_id = self.path.split("/")[2]
                     if plugin_id not in {item["id"] for item in PLUGIN_CATALOG}:
