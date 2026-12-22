@@ -203,7 +203,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
     def do_GET(self):
-        user_id = self.authenticated_user() if self.path not in {"/", "/health", "/auth/mode"} else "local"
+        user_id = self.authenticated_user() if self.path not in {"/", "/health", "/auth/mode", "/plugins"} else "local"
         if user_id is None:
             return self.unauthorized()
         if self.path == "/":
