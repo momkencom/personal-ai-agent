@@ -1,4 +1,4 @@
-import json, sqlite3, unittest
+import hashlib, json, sqlite3, unittest
 import agent
 
 class AgentTests(unittest.TestCase):
@@ -36,7 +36,6 @@ class AgentTests(unittest.TestCase):
             pending = self.db.execute("SELECT detail FROM audit WHERE task_id='2' AND event='approval_required' ORDER BY id DESC LIMIT 1").fetchone()
             index = json.loads(pending["detail"])["step"]
             plan = json.loads(self.db.execute("SELECT plan FROM tasks WHERE id='2'").fetchone()[0])
-            import hashlib
             fingerprint = hashlib.sha256(json.dumps([index, plan[index]], sort_keys=True).encode()).hexdigest()
             self.db.execute("UPDATE tasks SET approved=? WHERE id='2'", (fingerprint,))
             task = self.db.execute("SELECT * FROM tasks WHERE id='2'").fetchone()
