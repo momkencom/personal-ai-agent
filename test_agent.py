@@ -10,7 +10,7 @@ class AgentTests(unittest.TestCase):
         self.db.row_factory = sqlite3.Row
         self.db.executescript("""
             CREATE TABLE tasks(id TEXT, request TEXT, plan TEXT, status TEXT, approved TEXT,
-                               next_step INTEGER NOT NULL DEFAULT 0);
+                               next_step INTEGER NOT NULL DEFAULT 0, owner_id TEXT NOT NULL DEFAULT 'local');
             CREATE TABLE audit(id INTEGER PRIMARY KEY, task_id TEXT, event TEXT, detail TEXT,
                                created_at TEXT DEFAULT CURRENT_TIMESTAMP);
         """)
@@ -115,6 +115,7 @@ class AgentTests(unittest.TestCase):
                 with agent.connect() as migrated:
                     columns = {row["name"] for row in migrated.execute("PRAGMA table_info(tasks)")}
                 self.assertIn("next_step", columns)
+                self.assertIn("owner_id", columns)
             finally:
                 agent.DB = previous
 
@@ -146,10 +147,13 @@ class HttpTests(unittest.TestCase):
         except HTTPError as error:
             return error.code, {}
 
-    def post(self, path, payload):
+    def post(self, path, payload, token=None):
+        headers = {"Content-Type": "application/json"}
+        if token:
+            headers["Authorization"] = "Bearer " + token
         request = Request(
             self.base + path, data=json.dumps(payload).encode(),
-            headers={"Content-Type": "application/json"}, method="POST")
+            headers=headers, method="POST")
         try:
             with urlopen(request) as response:
                 return response.status, json.loads(response.read())
@@ -191,6 +195,22 @@ class HttpTests(unittest.TestCase):
             self.assertEqual(self.get("/tasks")[0], 401)
             self.assertEqual(self.get("/tasks", "secret-token")[0], 200)
             self.assertEqual(self.get("/health")[0], 200)
+
+    def test_user_tokens_isolate_tasks_and_actions(self):
+        users = json.dumps({"alice-token": "alice", "bob-token": "bob"})
+        with patch.dict(os.environ, {"AGENT_USER_TOKENS": users}, clear=True):
+            status, created = self.post("/tasks", {"request":"alice task", "steps":[
+                {"tool":"mock","action":"notify","arguments":{"message":"private"}}
+            ]}, "alice-token")
+            self.assertEqual(status, 201)
+            task_id = created["id"]
+            self.assertEqual(self.get("/tasks", "bob-token")[1], [])
+            self.assertEqual(self.get("/tasks/" + task_id, "bob-token")[0], 404)
+            self.assertEqual(self.post("/tasks/" + task_id + "/approve", {}, "bob-token")[0], 401)
+            self.assertEqual(self.post("/tasks/" + task_id + "/cancel", {}, "bob-token")[0], 404)
+            self.assertEqual(self.get("/tasks/" + task_id, "alice-token")[0], 200)
+            self.assertEqual(self.post("/tasks/" + task_id + "/cancel", {}, "alice-token")[0], 200)
+            self.assertEqual(self.get("/tasks")[0], 401)
 
     def test_dashboard_is_served(self):
         with urlopen(self.base + "/") as response:
