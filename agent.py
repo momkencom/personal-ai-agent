@@ -1,6 +1,6 @@
 """Minimal, dependency-free task API for the Personal AI Agent MVP."""
 from __future__ import annotations
-import hashlib, hmac, json, os, sqlite3
+import hashlib, hmac, json, os, secrets, sqlite3, time
 from contextlib import closing
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -20,8 +20,23 @@ def connect():
         db.execute("ALTER TABLE tasks ADD COLUMN next_step INTEGER NOT NULL DEFAULT 0")
     if "owner_id" not in columns:
         db.execute("ALTER TABLE tasks ADD COLUMN owner_id TEXT NOT NULL DEFAULT 'local'")
+    db.execute("CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE COLLATE NOCASE, salt BLOB NOT NULL, password_hash BLOB NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)")
+    db.execute("CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires_at INTEGER NOT NULL)")
     db.execute("CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY, task_id TEXT NOT NULL, event TEXT NOT NULL, detail TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)")
     return db
+
+
+
+def password_hash(password, salt):
+    return hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 600_000)
+
+
+def create_session(db, user_id):
+    token = secrets.token_urlsafe(32)
+    ttl = max(300, min(int(os.getenv("AGENT_SESSION_TTL", "43200")), 2_592_000))
+    db.execute("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,?,?)",
+               (hashlib.sha256(token.encode()).hexdigest(), user_id, int(time.time()) + ttl))
+    return token, ttl
 
 def record(db, task_id, event, detail):
     db.execute("INSERT INTO audit(task_id,event,detail) VALUES(?,?,?)", (task_id, event, json.dumps(detail, sort_keys=True)))
@@ -142,6 +157,15 @@ def generate_plan(request):
 class Handler(BaseHTTPRequestHandler):
     def authenticated_user(self):
         header = self.headers.get("Authorization", "")
+        if os.getenv("AGENT_AUTH_MODE") == "accounts":
+            if not header.startswith("Bearer "):
+                return None
+            token_hash = hashlib.sha256(header[7:].encode()).hexdigest()
+            with closing(connect()) as db, db:
+                row = db.execute("SELECT user_id FROM sessions WHERE token_hash=? AND expires_at>?",
+                                 (token_hash, int(time.time()))).fetchone()
+                db.execute("DELETE FROM sessions WHERE expires_at<=?", (int(time.time()),))
+                return row["user_id"] if row else None
         tokens = os.getenv("AGENT_USER_TOKENS")
         if tokens:
             try:
@@ -171,7 +195,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
     def do_GET(self):
-        user_id = self.authenticated_user() if self.path not in {"/", "/health"} else "local"
+        user_id = self.authenticated_user() if self.path not in {"/", "/health", "/auth/mode"} else "local"
         if user_id is None:
             return self.unauthorized()
         if self.path == "/":
@@ -183,6 +207,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.wfile.write(body)
         if self.path == "/health":
             return self.respond(200, {"status": "ok"})
+        if self.path == "/auth/mode":
+            return self.respond(200, {"accounts": os.getenv("AGENT_AUTH_MODE") == "accounts",
+                                      "signup": os.getenv("AGENT_ALLOW_SIGNUP") == "1"})
         if self.path == "/tasks":
             with closing(connect()) as db, db:
                 rows = db.execute("SELECT id,request,status FROM tasks WHERE owner_id=? ORDER BY rowid DESC", (user_id,)).fetchall()
@@ -197,8 +224,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(200, {"task": dict(task), "audit": [dict(e) for e in events]})
         self.respond(404, {"error": "not found"})
     def do_POST(self):
-        user_id = self.authenticated_user()
-        if user_id is None:
+        auth_path = self.path in {"/auth/register", "/auth/login"}
+        user_id = None if auth_path else self.authenticated_user()
+        if not auth_path and user_id is None:
             return self.unauthorized()
         try:
             length = int(self.headers.get("Content-Length", 0))
@@ -208,6 +236,39 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(payload, dict):
                 return self.respond(400, {"error": "JSON body must be an object"})
             with closing(connect()) as db, db:
+                if self.path == "/auth/register":
+                    if os.getenv("AGENT_AUTH_MODE") != "accounts" or os.getenv("AGENT_ALLOW_SIGNUP") != "1":
+                        return self.respond(403, {"error": "account registration is disabled"})
+                    username, password = payload.get("username"), payload.get("password")
+                    if not isinstance(username, str) or not 3 <= len(username) <= 64 or not username.replace("_", "").replace("-", "").isalnum():
+                        return self.respond(400, {"error": "username must be 3-64 letters, numbers, '_' or '-'"})
+                    if not isinstance(password, str) or not 12 <= len(password) <= 1024:
+                        return self.respond(400, {"error": "password must be 12-1024 characters"})
+                    user_id, salt = str(uuid4()), secrets.token_bytes(16)
+                    try:
+                        db.execute("INSERT INTO users(id,username,salt,password_hash) VALUES(?,?,?,?)",
+                                   (user_id, username, salt, password_hash(password, salt)))
+                    except sqlite3.IntegrityError:
+                        return self.respond(409, {"error": "username is already registered"})
+                    token, ttl = create_session(db, user_id)
+                    return self.respond(201, {"user_id": user_id, "username": username, "token": token, "expires_in": ttl})
+                if self.path == "/auth/login":
+                    if os.getenv("AGENT_AUTH_MODE") != "accounts":
+                        return self.respond(404, {"error": "account login is not enabled"})
+                    username, password = payload.get("username"), payload.get("password")
+                    if not isinstance(username, str) or not isinstance(password, str) or len(password) > 1024:
+                        return self.respond(401, {"error": "invalid username or password"})
+                    user = db.execute("SELECT id,username,salt,password_hash FROM users WHERE username=? COLLATE NOCASE", (username,)).fetchone()
+                    candidate = password_hash(password, user["salt"]) if user else password_hash(password, b"\0" * 16)
+                    if not user or not hmac.compare_digest(candidate, user["password_hash"]):
+                        return self.respond(401, {"error": "invalid username or password"})
+                    token, ttl = create_session(db, user["id"])
+                    return self.respond(200, {"user_id": user["id"], "username": user["username"], "token": token, "expires_in": ttl})
+                if self.path == "/auth/logout":
+                    token = self.headers.get("Authorization", "")[7:]
+                    db.execute("DELETE FROM sessions WHERE token_hash=?",
+                               (hashlib.sha256(token.encode()).hexdigest(),))
+                    return self.respond(200, {"status": "signed_out"})
                 if self.path in {"/tasks", "/tasks/plan"}:
                     summary = None
                     if self.path == "/tasks/plan":
