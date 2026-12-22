@@ -59,3 +59,23 @@ Example (replace commands and provide the referenced environment variables in th
 ```
 
 The registry loader validates and resolves configuration only. `mcp_process.py` can start one trusted stdio server with `shell=False`, bounded response lines, response timeouts and deterministic shutdown; it discovers tools and permits calls only when a tool is explicitly annotated read-only. It is a library primitive, not wired to HTTP or marketplace installs. Do not configure untrusted commands. Per-user OAuth, encrypted credentials, write approvals and live provider integrations remain unimplemented.
+
+
+### MCP tool API (shared credentials opt-in)
+
+The authenticated API can discover tools for an installed plugin with
+`GET /plugins/{id}/tools`, and call a tool with
+`POST /plugins/{id}/tools/call` using
+`{"tool":"tool_name","arguments":{}}`. Both endpoints verify that the
+requesting user installed the plugin. Calls fail closed unless the MCP server
+marks the selected tool with `annotations.readOnlyHint=true`; write tools are
+not executable through this API.
+
+**Important:** the current registry resolves credentials from the agent
+process environment, so those credentials are shared by every user who installs
+the plugin. HTTP access to this mode is disabled by default. An operator must
+explicitly set `AGENT_MCP_ALLOW_SHARED_CREDENTIALS=1` to enable it, and should
+only do so for a trusted single-tenant deployment. This is not per-user OAuth
+or tenant isolation at the external provider. Do not enable it for a public or
+multi-tenant service. Each API request starts and closes its MCP process; no
+persistent process pool is maintained.
