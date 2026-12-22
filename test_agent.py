@@ -160,6 +160,20 @@ class HttpTests(unittest.TestCase):
         except HTTPError as error:
             return error.code, json.loads(error.read())
 
+    def test_plugin_marketplace_catalog_and_installation_are_user_scoped(self):
+        users = json.dumps({"alice-token": "alice", "bob-token": "bob"})
+        with patch.dict(os.environ, {"AGENT_USER_TOKENS": users}, clear=True):
+            status, catalog = self.get("/plugins")
+            self.assertEqual(status, 200)
+            self.assertIn("gmail", [plugin["id"] for plugin in catalog])
+            self.assertEqual(self.get("/plugins/installed", "alice-token")[1], [])
+            self.assertEqual(self.post("/plugins/gmail/install", {}, "alice-token")[0], 200)
+            self.assertEqual([x["plugin_id"] for x in self.get("/plugins/installed", "alice-token")[1]], ["gmail"])
+            self.assertEqual(self.get("/plugins/installed", "bob-token")[1], [])
+            self.assertEqual(self.post("/plugins/unknown/install", {}, "alice-token")[0], 404)
+            self.assertEqual(self.post("/plugins/gmail/uninstall", {}, "alice-token")[0], 200)
+            self.assertEqual(self.get("/plugins/installed", "alice-token")[1], [])
+
     def test_health_endpoint(self):
         with urlopen(self.base + "/health") as response:
             self.assertEqual(response.status, 200)
