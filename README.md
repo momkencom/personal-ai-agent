@@ -1,41 +1,20 @@
 # Personal AI Agent
 
-An extensible, autonomous personal agent platform that can plan and execute multi-step work across connected applications and services.
+A minimal, dependency-free task API and browser console for the first agent execution slice.
 
-## Product direction
+## Run
+Requires Python 3.10+; no third-party packages.
 
-- **Surfaces:** responsive web app, mobile apps, Telegram and WhatsApp.
-- **Interaction:** text and voice conversations, plus an operations dashboard.
-- **Integrations:** a connector system for third-party apps, APIs, files and databases.
-- **Execution:** autonomous task planning and execution with explicit permission scopes, approval gates for high-impact actions, and auditable runs.
+    python -m unittest -v
+    python agent.py
 
-Autonomy is bounded by policy: destructive, financial, security-sensitive, externally visible, or otherwise high-impact actions must be gated according to configurable risk rules. Credentials are never exposed to the model or written to logs.
+## Browser console
+Open http://127.0.0.1:8000 after starting the server. The dashboard creates mock tasks, can request a structured plan from the OpenAI Responses API, lists recent tasks, displays audit events and lets you approve a pending simulated notification. It intentionally uses no frontend framework.\n\n## API\n- GET / — browser task console.\n- POST /tasks/plan — JSON body: {"request":"..."}; requires OPENAI_API_KEY.\n- POST /tasks — JSON body: {"request":"...","steps":[{"tool":"mock","action":"echo","arguments":{}}]}
+- GET /health — process health check.\n- GET /tasks — list tasks.
+- GET /tasks/{id} — task and audit events.
+- POST /tasks/{id}/approve — approve the exact pending high-risk action.\n- POST /tasks/{id}/cancel — cancel a task paused for approval.
 
-## Repository status
+The mock connector supports echo (automatic) and notify (approval-gated simulation; it sends nothing). The AI planner currently plans only these mock actions; real connectors are not yet available. SQLite stores tasks and append-only audit events, including the next uncompleted step so approval resumes do not replay completed work. Set AGENT_DB and PORT to override defaults. Set AGENT_API_TOKEN to require a shared bearer token on API routes; the browser asks for it and keeps it in session storage for the tab. Set OPENAI_API_KEY to enable AI planning and OPENAI_MODEL to choose the model (defaults to gpt-6.3-astra).
 
-This repository is at its initial product-foundation stage. The first milestone is a small, testable vertical slice:
-
-1. Accept a user task.
-2. Produce a structured plan.
-3. Validate requested tools against an allowlisted capability registry.
-4. Execute safe steps through a tool adapter.
-5. Record an immutable execution trace and pause for approval when policy requires it.
-
-## Engineering principles
-
-- Start with a modular monolith; split services only when scale or operational needs justify it.
-- Prefer simple, typed interfaces and standard-library solutions where practical.
-- Keep model providers and integrations behind adapters.
-- Make permissions, policy checks, idempotency and audit logging first-class.
-- Ship a working vertical slice before adding every channel or connector.
-
-## Planned documentation
-
-- [Product specification](docs/product-spec.md)
-- [Architecture](docs/architecture.md)
-- [Security and autonomy model](docs/security-and-autonomy.md)
-- [Roadmap](docs/roadmap.md)
-
-## Development
-
-Development setup and runnable commands will be added with the first application scaffold. No production credentials should be committed to this repository.
+## Security boundary
+The server binds to localhost. Do not expose it publicly: per-user authentication, tenant isolation, encrypted connector credentials and production adapters are not implemented. AGENT_API_TOKEN is only a shared local-development gate, not multi-user authentication. High-impact actions must remain approval-gated when real adapters are added.

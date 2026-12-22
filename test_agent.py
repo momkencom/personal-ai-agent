@@ -1,0 +1,201 @@
+import hashlib, json, os, sqlite3, tempfile, threading, unittest
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+from unittest.mock import patch
+import agent
+
+class AgentTests(unittest.TestCase):
+    def setUp(self):
+        self.db = sqlite3.connect(":memory:")
+        self.db.row_factory = sqlite3.Row
+        self.db.executescript("""
+            CREATE TABLE tasks(id TEXT, request TEXT, plan TEXT, status TEXT, approved TEXT,
+                               next_step INTEGER NOT NULL DEFAULT 0);
+            CREATE TABLE audit(id INTEGER PRIMARY KEY, task_id TEXT, event TEXT, detail TEXT,
+                               created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+        """)
+
+    def add_task(self, task_id, steps):
+        plan = agent.plan_task("test task", steps)
+        self.db.execute("INSERT INTO tasks VALUES(?,?,?,'planned',NULL,0)",
+                        (task_id, "test task", json.dumps(plan)))
+        return self.db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
+
+    def test_safe_step_runs(self):
+        task = self.add_task("1", [{"tool":"mock","action":"echo","arguments":{"text":"hello"}}])
+        self.assertEqual(agent.execute(self.db, task)["status"], "succeeded")
+        self.assertEqual(self.db.execute("SELECT next_step FROM tasks WHERE id='1'").fetchone()[0], 1)
+
+    def test_resume_does_not_repeat_completed_steps(self):
+        task = self.add_task("2", [
+            {"tool":"mock","action":"echo","arguments":{"text":"once"}},
+            {"tool":"mock","action":"notify","arguments":{"to":"test"}},
+            {"tool":"mock","action":"notify","arguments":{"to":"second"}},
+        ])
+        self.assertEqual(agent.execute(self.db, task)["status"], "waiting_approval")
+        self.assertEqual(self.db.execute("SELECT next_step FROM tasks WHERE id='2'").fetchone()[0], 1)
+
+        for expected_status, expected_step in [("waiting_approval", 2), ("succeeded", 3)]:
+            pending = self.db.execute("SELECT detail FROM audit WHERE task_id='2' AND event='approval_required' ORDER BY id DESC LIMIT 1").fetchone()
+            index = json.loads(pending["detail"])["step"]
+            plan = json.loads(self.db.execute("SELECT plan FROM tasks WHERE id='2'").fetchone()[0])
+            fingerprint = hashlib.sha256(json.dumps([index, plan[index]], sort_keys=True).encode()).hexdigest()
+            self.db.execute("UPDATE tasks SET approved=? WHERE id='2'", (fingerprint,))
+            task = self.db.execute("SELECT * FROM tasks WHERE id='2'").fetchone()
+            self.assertEqual(agent.execute(self.db, task)["status"], expected_status)
+            self.assertEqual(self.db.execute("SELECT next_step FROM tasks WHERE id='2'").fetchone()[0], expected_step)
+
+        count = self.db.execute("SELECT COUNT(*) FROM audit WHERE task_id='2' AND event='step_succeeded' AND detail LIKE '%echo%'").fetchone()[0]
+        self.assertEqual(count, 1)
+
+    def test_pending_task_can_be_cancelled(self):
+        task = self.add_task("cancel-me", [
+            {"tool":"mock","action":"notify","arguments":{"message":"preview"}}
+        ])
+        self.assertEqual(agent.execute(self.db, task)["status"], "waiting_approval")
+        status, result = agent.cancel_task(self.db, "cancel-me")
+        self.assertEqual(status, 200)
+        self.assertEqual(result["status"], "cancelled")
+        self.assertEqual(self.db.execute("SELECT status FROM tasks WHERE id='cancel-me'").fetchone()[0], "cancelled")
+
+    def test_completed_task_cannot_be_cancelled(self):
+        task = self.add_task("done", [
+            {"tool":"mock","action":"echo","arguments":{"message":"done"}}
+        ])
+        agent.execute(self.db, task)
+        status, _ = agent.cancel_task(self.db, "done")
+        self.assertEqual(status, 409)
+
+    def test_request_length_is_bounded(self):
+        with self.assertRaisesRegex(ValueError, "4000"):
+            agent.plan_task("x" * 4001, [{"tool":"mock","action":"echo","arguments":{}}])
+
+    def test_unregistered_tool_is_rejected(self):
+        with self.assertRaises(ValueError):
+            agent.plan_task("bad", [{"tool":"shell","action":"run","arguments":{}}])
+
+    def test_ai_planner_requires_api_key(self):
+        with patch.dict(os.environ, {}, clear=True):
+            with self.assertRaisesRegex(RuntimeError, "OPENAI_API_KEY"):
+                agent.generate_plan("organize my day")
+
+    def test_ai_planner_validates_structured_output(self):
+        output = {"summary": "Safe preview", "steps": [
+            {"tool": "mock", "action": "echo", "arguments": {"message": "Preview only"}}
+        ]}
+        response_data = {"status": "completed", "output": [
+            {"type": "message", "content": [
+                {"type": "output_text", "text": json.dumps(output)}
+            ]}
+        ]}
+        class FakeResponse:
+            def __enter__(self):
+                return self
+            def __exit__(self, *_):
+                pass
+            def read(self):
+                return json.dumps(response_data).encode()
+        with patch.dict(os.environ, {"OPENAI_API_KEY": "test"}), patch(
+            "agent.urlopen", return_value=FakeResponse()
+        ):
+            plan, summary = agent.generate_plan("organize my day")
+        self.assertEqual(summary, "Safe preview")
+        self.assertEqual(plan[0]["action"], "echo")
+
+    def test_existing_database_gets_progress_column(self):
+        with tempfile.TemporaryDirectory() as directory:
+            old_db = os.path.join(directory, "old.db")
+            previous = agent.DB
+            try:
+                agent.DB = old_db
+                db = sqlite3.connect(old_db)
+                db.execute("CREATE TABLE tasks (id TEXT, request TEXT, plan TEXT, status TEXT, approved TEXT)")
+                db.commit()
+                db.close()
+                with agent.connect() as migrated:
+                    columns = {row["name"] for row in migrated.execute("PRAGMA table_info(tasks)")}
+                self.assertIn("next_step", columns)
+            finally:
+                agent.DB = previous
+
+class HttpTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        cls.previous_db = agent.DB
+        agent.DB = os.path.join(cls.temp.name, "http.db")
+        cls.server = agent.HTTPServer(("127.0.0.1", 0), agent.Handler)
+        cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
+        cls.thread.start()
+        cls.base = "http://127.0.0.1:" + str(cls.server.server_port)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+        cls.thread.join()
+        agent.DB = cls.previous_db
+        cls.temp.cleanup()
+
+    def get(self, path, token=None):
+        headers = {"Authorization": "Bearer " + token} if token else {}
+        request = Request(self.base + path, headers=headers)
+        try:
+            with urlopen(request) as response:
+                return response.status, json.loads(response.read())
+        except HTTPError as error:
+            return error.code, {}
+
+    def post(self, path, payload):
+        request = Request(
+            self.base + path, data=json.dumps(payload).encode(),
+            headers={"Content-Type": "application/json"}, method="POST")
+        try:
+            with urlopen(request) as response:
+                return response.status, json.loads(response.read())
+        except HTTPError as error:
+            return error.code, json.loads(error.read())
+
+    def test_health_endpoint(self):
+        with urlopen(self.base + "/health") as response:
+            self.assertEqual(response.status, 200)
+            self.assertIn('"status": "ok"', response.read().decode())
+
+    def test_http_task_approval_lifecycle(self):
+        status, created = self.post("/tasks", {"request":"send a preview", "steps":[
+            {"tool":"mock","action":"notify","arguments":{"message":"hello"}}
+        ]})
+        self.assertEqual(status, 201)
+        self.assertEqual(created["status"], "waiting_approval")
+        status, approved = self.post("/tasks/" + created["id"] + "/approve", {})
+        self.assertEqual(status, 200)
+        self.assertEqual(approved["status"], "succeeded")
+
+    def test_http_pending_task_can_be_cancelled(self):
+        status, created = self.post("/tasks", {"request":"send a preview", "steps":[
+            {"tool":"mock","action":"notify","arguments":{"message":"hello"}}
+        ]})
+        self.assertEqual(status, 201)
+        status, cancelled = self.post("/tasks/" + created["id"] + "/cancel", {})
+        self.assertEqual(status, 200)
+        self.assertEqual(cancelled["status"], "cancelled")
+
+    def test_ai_route_returns_clear_error_without_key(self):
+        with patch.dict(os.environ, {}, clear=True):
+            status, result = self.post("/tasks/plan", {"request":"plan something"})
+        self.assertEqual(status, 503)
+        self.assertIn("OPENAI_API_KEY", result["error"])
+
+    def test_optional_bearer_token_protects_api(self):
+        with patch.dict(os.environ, {"AGENT_API_TOKEN": "secret-token"}):
+            self.assertEqual(self.get("/tasks")[0], 401)
+            self.assertEqual(self.get("/tasks", "secret-token")[0], 200)
+            self.assertEqual(self.get("/health")[0], 200)
+
+    def test_dashboard_is_served(self):
+        with urlopen(self.base + "/") as response:
+            self.assertEqual(response.status, 200)
+            self.assertIn("Personal AI Agent", response.read().decode())
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Personal AI Agent</title>
+<style>
+:root{font:16px system-ui;color:#172033;background:#f4f6fa}*{box-sizing:border-box}body{margin:0}main{max-width:900px;margin:48px auto;padding:0 20px}header{margin-bottom:28px}h1{margin:0 0 8px;font-size:2rem}p{color:#667085}.panel,.task{background:white;border:1px solid #e3e7ef;border-radius:14px;padding:20px;margin:14px 0}.form{display:grid;gap:12px}input,select,button{font:inherit;padding:11px 12px;border:1px solid #cbd2df;border-radius:9px}button{background:#243b6b;color:white;border:0;cursor:pointer}button:disabled{opacity:.5;cursor:wait}.task{display:flex;justify-content:space-between;align-items:center;gap:14px}.task p{margin:5px 0}.status{font-size:.85rem;border-radius:99px;background:#edf1f8;padding:5px 9px;white-space:nowrap}.muted{color:#667085;font-size:.9rem}#error{color:#b42318}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f7f8fb;padding:12px;border-radius:8px}@media(max-width:600px){main{margin:24px auto}.task{align-items:flex-start;flex-direction:column}}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Personal AI Agent</h1><p>Task console · local development preview</p></header>
+<section class="panel">
+<h2>Create a task</h2>
+<form id="task-form" class="form">
+<label for="request">What should the agent do?</label>
+<input id="request" name="request" maxlength="2000" required placeholder="Describe a task…">
+<label for="action">Execution mode</label>
+<select id="action"><option value="echo">Safe simulation (automatic)</option><option value="notify">Notification simulation (approval required)</option><option value="ai">Let AI plan (requires API key)</option></select>
+<button id="submit" type="submit">Create task</button>
+<p class="muted">This preview uses a mock connector. It does not send messages or access external services.</p>
+<p id="error" role="alert"></p>
+</form>
+</section>
+<section><h2>Recent tasks</h2><div id="tasks" aria-live="polite"><p class="muted">Loading…</p></div></section>
+<section class="panel" id="details" hidden><h2>Task details</h2><div id="detail-body"></div></section>
+</main>
+<script>
+const tasksEl=document.querySelector("#tasks"), errorEl=document.querySelector("#error");
+let apiToken=sessionStorage.getItem("agentToken")||"";async function api(path,options={}){const headers={"Content-Type":"application/json",...(options.headers||{})};if(apiToken)headers.Authorization="Bearer "+apiToken;let response=await fetch(path,{...options,headers});if(response.status===401){const entered=prompt("Enter AGENT_API_TOKEN");if(entered){apiToken=entered;sessionStorage.setItem("agentToken",apiToken);headers.Authorization="Bearer "+apiToken;response=await fetch(path,{...options,headers})}}const data=await response.json().catch(()=>({error:"Request failed"}));if(!response.ok)throw new Error(data.error||"Request failed");return data}
+function node(tag,text,className){const el=document.createElement(tag);el.textContent=text;if(className)el.className=className;return el}
+async function loadTasks(){try{const tasks=await api("/tasks");tasksEl.replaceChildren();if(!tasks.length){tasksEl.append(node("p","No tasks yet.","muted"));return}for(const task of tasks){const card=node("article","task");const left=document.createElement("div");left.append(node("strong",task.request),node("p",task.id,"muted"));const right=document.createElement("div");right.append(node("span",task.status,"status"));const view=node("button","View");view.type="button";view.addEventListener("click",()=>showTask(task.id));right.append(view);card.append(left,right);tasksEl.append(card)}}catch(error){tasksEl.replaceChildren(node("p",error.message,"muted"))}}
+async function showTask(id){try{const data=await api("/tasks/"+encodeURIComponent(id));const panel=document.querySelector("#details"),body=document.querySelector("#detail-body");body.replaceChildren(node("p",data.task.request));body.append(node("p","Status: "+data.task.status+" · Next step: "+data.task.next_step));const audit=node("pre",data.audit.map(e=>e.created_at+"  "+e.event+"  "+e.detail).join("\n"));body.append(audit);if(data.task.status==="waiting_approval"){const approve=node("button","Approve pending action");approve.addEventListener("click",async()=>{approve.disabled=true;try{await api("/tasks/"+encodeURIComponent(id)+"/approve",{method:"POST",body:"{}"});await loadTasks();await showTask(id)}catch(error){errorEl.textContent=error.message;approve.disabled=false}});body.append(approve);const cancel=node("button","Cancel task");cancel.style.marginLeft="8px";cancel.addEventListener("click",async()=>{cancel.disabled=true;try{await api("/tasks/"+encodeURIComponent(id)+"/cancel",{method:"POST",body:"{}"});await loadTasks();await showTask(id)}catch(error){errorEl.textContent=error.message;cancel.disabled=false}});body.append(cancel)}panel.hidden=false}catch(error){errorEl.textContent=error.message}}
+document.querySelector("#task-form").addEventListener("submit",async event=>{event.preventDefault();const submit=document.querySelector("#submit");submit.disabled=true;errorEl.textContent="";try{const request=document.querySelector("#request").value.trim();const action=document.querySelector("#action").value;const path=action==="ai"?"/tasks/plan":"/tasks";const body=action==="ai"?{request}:{request,steps:[{tool:"mock",action,arguments:{message:request}}]};const result=await api(path,{method:"POST",body:JSON.stringify(body)});document.querySelector("#request").value="";await loadTasks();await showTask(result.id);if(result.plan_summary)document.querySelector("#detail-body").prepend(node("p",result.plan_summary,"muted"))}catch(error){errorEl.textContent=error.message}finally{submit.disabled=false}});
+loadTasks();
+</script>
+</body>
+</html>
