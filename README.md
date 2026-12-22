@@ -41,3 +41,21 @@ trusted administrator must configure and launch each MCP server. Never accept
 server commands, environment variables or credentials from marketplace
 install requests. OAuth, encrypted per-user credentials, server lifecycle,
 tool approval policies and live provider connections are not yet implemented.
+
+
+### Administrator-managed MCP server registry (configuration only)
+
+The MCP registry loader accepts trusted deployment configuration through `AGENT_MCP_SERVERS`. It does not read commands or credentials from marketplace install requests. Each server command is an argument array (never a shell command string), and each child environment variable maps to the name of a variable already present in the agent process environment. Secret values are not stored in SQLite.
+
+Example (replace commands and provide the referenced environment variables in the deployment environment):
+
+```json
+{
+  "github": {
+    "command": ["npx", "-y", "@modelcontextprotocol/server-github"],
+    "env": {"GITHUB_PERSONAL_ACCESS_TOKEN": "AGENT_GITHUB_TOKEN"}
+  }
+}
+```
+
+This commit adds validation and resolution only. It does not launch subprocesses, expose plugin tools over HTTP, or connect a provider. Do not configure untrusted commands; process supervision, timeouts, output limits, and approval-bound write execution are separate required steps before live use.
