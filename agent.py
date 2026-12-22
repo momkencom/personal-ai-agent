@@ -22,6 +22,7 @@ def connect():
         db.execute("ALTER TABLE tasks ADD COLUMN owner_id TEXT NOT NULL DEFAULT 'local'")
     db.execute("CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE COLLATE NOCASE, salt BLOB NOT NULL, password_hash BLOB NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)")
     db.execute("CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires_at INTEGER NOT NULL)")
+    db.execute("CREATE TABLE IF NOT EXISTS login_attempts (ip TEXT NOT NULL, username TEXT NOT NULL, attempted_at INTEGER NOT NULL)")
     db.execute("CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY, task_id TEXT NOT NULL, event TEXT NOT NULL, detail TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)")
     return db
 
@@ -258,10 +259,19 @@ class Handler(BaseHTTPRequestHandler):
                     username, password = payload.get("username"), payload.get("password")
                     if not isinstance(username, str) or not isinstance(password, str) or len(password) > 1024:
                         return self.respond(401, {"error": "invalid username or password"})
+                    ip, now = self.client_address[0], int(time.time())
+                    db.execute("DELETE FROM login_attempts WHERE attempted_at<?", (now - 900,))
+                    failures = db.execute("SELECT COUNT(*) FROM login_attempts WHERE ip=? AND username=? COLLATE NOCASE",
+                                           (ip, username)).fetchone()[0]
+                    if failures >= 5:
+                        return self.respond(429, {"error": "too many failed sign-in attempts; try again in 15 minutes"})
                     user = db.execute("SELECT id,username,salt,password_hash FROM users WHERE username=? COLLATE NOCASE", (username,)).fetchone()
                     candidate = password_hash(password, user["salt"]) if user else password_hash(password, b"\0" * 16)
                     if not user or not hmac.compare_digest(candidate, user["password_hash"]):
+                        db.execute("INSERT INTO login_attempts(ip,username,attempted_at) VALUES(?,?,?)",
+                                   (ip, username, now))
                         return self.respond(401, {"error": "invalid username or password"})
+                    db.execute("DELETE FROM login_attempts WHERE ip=? AND username=? COLLATE NOCASE", (ip, username))
                     token, ttl = create_session(db, user["id"])
                     return self.respond(200, {"user_id": user["id"], "username": user["username"], "token": token, "expires_in": ttl})
                 if self.path == "/auth/logout":
