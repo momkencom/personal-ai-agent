@@ -218,6 +218,12 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/auth/mode":
             return self.respond(200, {"accounts": os.getenv("AGENT_AUTH_MODE") == "accounts",
                                       "signup": os.getenv("AGENT_ALLOW_SIGNUP") == "1"})
+        if self.path == "/plugins":
+            return self.respond(200, PLUGIN_CATALOG)
+        if self.path == "/plugins/installed":
+            with closing(connect()) as db, db:
+                rows = db.execute("SELECT plugin_id,installed_at FROM plugin_installs WHERE user_id=? ORDER BY installed_at", (user_id,)).fetchall()
+                return self.respond(200, [dict(row) for row in rows])
         if self.path == "/tasks":
             with closing(connect()) as db, db:
                 rows = db.execute("SELECT id,request,status FROM tasks WHERE owner_id=? ORDER BY rowid DESC", (user_id,)).fetchall()
