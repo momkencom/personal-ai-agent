@@ -80,6 +80,12 @@ class MCPRegistryTests(unittest.TestCase):
             with self.subTest(config=config), self.assertRaises(mcp_registry.RegistryError):
                 mcp_registry.load_server_spec(json.dumps({"github":config}), "github", {})
 
+    def test_rejects_nul_bytes_in_executable_arguments(self):
+        import mcp_registry
+        config = {"github": {"command": ["node", "bad\\x00server.js"]}}
+        with self.assertRaisesRegex(mcp_registry.RegistryError, "command"):
+            mcp_registry.load_server_spec(json.dumps(config), "github", {})
+
     def test_missing_secret_is_reported_without_echoing_value(self):
         import mcp_registry
         with self.assertRaisesRegex(mcp_registry.RegistryError, "AGENT_GITHUB_SECRET"):
