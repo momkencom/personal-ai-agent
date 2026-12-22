@@ -43,6 +43,34 @@ class MCPClientTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             mcp_client.call_tool(io.StringIO(), io.StringIO(), "search", [])
 
+    def test_tool_arguments_are_validated_against_input_schema(self):
+        schema = {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "minLength": 2},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 5},
+                "labels": {"type": "array", "items": {"type": "string"}}
+            },
+            "required": ["query"],
+            "additionalProperties": False
+        }
+        mcp_client.validate_tool_arguments(schema, {"query": "repo", "limit": 3, "labels": ["bug"]})
+        for arguments in (
+            {},
+            {"query": "x"},
+            {"query": "repo", "limit": 1.5},
+            {"query": "repo", "limit": 6},
+            {"query": "repo", "extra": True},
+            {"query": "repo", "labels": [1]},
+        ):
+            with self.subTest(arguments=arguments), self.assertRaises(mcp_client.MCPError):
+                mcp_client.validate_tool_arguments(schema, arguments)
+
+    def test_tool_schema_validation_rejects_unsupported_or_malformed_schemas(self):
+        for schema in (None, [], {"type": "unknown"}, {"type": "object", "required": "query"}):
+            with self.subTest(schema=schema), self.assertRaises(mcp_client.MCPError):
+                mcp_client.validate_tool_arguments(schema, {})
+
     def test_read_only_policy_fails_closed_for_write_or_unannotated_tools(self):
         writer = io.StringIO()
         response = io.StringIO(json.dumps({"jsonrpc":"2.0","id":9,"result":{"content":[]}}) + "\n")
