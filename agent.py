@@ -14,9 +14,12 @@ HIGH_RISK = {"notify"}
 def connect():
     db = sqlite3.connect(DB)
     db.row_factory = sqlite3.Row
-    db.execute("CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, request TEXT NOT NULL, plan TEXT NOT NULL, status TEXT NOT NULL, approved TEXT, next_step INTEGER NOT NULL DEFAULT 0)")
-    if "next_step" not in {row["name"] for row in db.execute("PRAGMA table_info(tasks)")}:
+    db.execute("CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, request TEXT NOT NULL, plan TEXT NOT NULL, status TEXT NOT NULL, approved TEXT, next_step INTEGER NOT NULL DEFAULT 0, owner_id TEXT NOT NULL DEFAULT 'local')")
+    columns = {row["name"] for row in db.execute("PRAGMA table_info(tasks)")}
+    if "next_step" not in columns:
         db.execute("ALTER TABLE tasks ADD COLUMN next_step INTEGER NOT NULL DEFAULT 0")
+    if "owner_id" not in columns:
+        db.execute("ALTER TABLE tasks ADD COLUMN owner_id TEXT NOT NULL DEFAULT 'local'")
     db.execute("CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY, task_id TEXT NOT NULL, event TEXT NOT NULL, detail TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)")
     return db
 
@@ -63,8 +66,8 @@ def execute(db, task):
 
 
 
-def cancel_task(db, task_id):
-    task = db.execute("SELECT status FROM tasks WHERE id=?", (task_id,)).fetchone()
+def cancel_task(db, task_id, owner_id="local"):
+    task = db.execute("SELECT status FROM tasks WHERE id=? AND owner_id=?", (task_id, owner_id)).fetchone()
     if not task:
         return 404, {"error": "task not found"}
     if task["status"] != "waiting_approval":
@@ -137,9 +140,22 @@ def generate_plan(request):
     return plan, parsed["summary"]
 
 class Handler(BaseHTTPRequestHandler):
-    def authorized(self):
+    def authenticated_user(self):
+        header = self.headers.get("Authorization", "")
+        tokens = os.getenv("AGENT_USER_TOKENS")
+        if tokens:
+            try:
+                users = json.loads(tokens)
+            except json.JSONDecodeError:
+                return None
+            if not isinstance(users, dict):
+                return None
+            for token, user_id in users.items():
+                if isinstance(token, str) and isinstance(user_id, str) and user_id and hmac.compare_digest(header, "Bearer " + token):
+                    return user_id
+            return None
         token = os.getenv("AGENT_API_TOKEN")
-        return not token or hmac.compare_digest(self.headers.get("Authorization", ""), "Bearer " + token)
+        return None if token and not hmac.compare_digest(header, "Bearer " + token) else "local"
 
     def unauthorized(self):
         self.send_response(401)
@@ -155,7 +171,8 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
     def do_GET(self):
-        if self.path not in {"/", "/health"} and not self.authorized():
+        user_id = self.authenticated_user() if self.path not in {"/", "/health"} else "local"
+        if user_id is None:
             return self.unauthorized()
         if self.path == "/":
             body = Path(__file__).with_name("index.html").read_bytes()
@@ -168,19 +185,20 @@ class Handler(BaseHTTPRequestHandler):
             return self.respond(200, {"status": "ok"})
         if self.path == "/tasks":
             with closing(connect()) as db, db:
-                rows = db.execute("SELECT id,request,status FROM tasks ORDER BY rowid DESC").fetchall()
+                rows = db.execute("SELECT id,request,status FROM tasks WHERE owner_id=? ORDER BY rowid DESC", (user_id,)).fetchall()
                 return self.respond(200, [dict(row) for row in rows])
         if self.path.startswith("/tasks/"):
             task_id = self.path.split("/")[2]
             with closing(connect()) as db, db:
-                task = db.execute("SELECT id,request,status,next_step FROM tasks WHERE id=?", (task_id,)).fetchone()
+                task = db.execute("SELECT id,request,status,next_step FROM tasks WHERE id=? AND owner_id=?", (task_id, user_id)).fetchone()
                 if not task:
                     return self.respond(404, {"error": "task not found"})
                 events = db.execute("SELECT event,detail,created_at FROM audit WHERE task_id=? ORDER BY id", (task_id,)).fetchall()
                 return self.respond(200, {"task": dict(task), "audit": [dict(e) for e in events]})
         self.respond(404, {"error": "not found"})
     def do_POST(self):
-        if not self.authorized():
+        user_id = self.authenticated_user()
+        if user_id is None:
             return self.unauthorized()
         try:
             length = int(self.headers.get("Content-Length", 0))
@@ -197,16 +215,16 @@ class Handler(BaseHTTPRequestHandler):
                     else:
                         plan = plan_task(payload.get("request"), payload.get("steps"))
                     task_id = str(uuid4())
-                    db.execute("INSERT INTO tasks(id,request,plan,status) VALUES(?,?,?,?)", (task_id, payload["request"], json.dumps(plan), "planned"))
+                    db.execute("INSERT INTO tasks(id,request,plan,status,owner_id) VALUES(?,?,?,?,?)", (task_id, payload["request"], json.dumps(plan), "planned", user_id))
                     record(db, task_id, "task_planned", {"steps": len(plan)})
                     task = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
                     return self.respond(201, {"id": task_id, "plan_summary": summary, **execute(db, task)})
                 parts = self.path.strip("/").split("/")
                 if len(parts) == 3 and parts[0] == "tasks" and parts[2] == "cancel":
-                    status, result = cancel_task(db, parts[1])
+                    status, result = cancel_task(db, parts[1], user_id)
                     return self.respond(status, result)
                 if len(parts) == 3 and parts[0] == "tasks" and parts[2] == "approve":
-                    task = db.execute("SELECT * FROM tasks WHERE id=?", (parts[1],)).fetchone()
+                    task = db.execute("SELECT * FROM tasks WHERE id=? AND owner_id=?", (parts[1], user_id)).fetchone()
                     if not task or task["status"] != "waiting_approval":
                         return self.respond(409, {"error": "no pending approval"})
                     plan = json.loads(task["plan"])
