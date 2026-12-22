@@ -68,6 +68,94 @@ def call_tool(reader, writer, name, arguments, request_id=3):
                    {"name": name, "arguments": arguments}, request_id)
 
 
+
+def validate_tool_arguments(schema, arguments):
+    """Validate MCP tool arguments against a supported JSON Schema subset."""
+    def invalid(path, reason):
+        raise MCPError("invalid tool arguments at " + path + ": " + reason)
+
+    def check(rule, value, path, depth):
+        if depth > 32 or not isinstance(rule, dict):
+            invalid(path, "invalid or excessively nested schema")
+        for key in ("minLength", "maxLength", "minItems", "maxItems"):
+            if key in rule and (isinstance(rule[key], bool) or not isinstance(rule[key], int) or rule[key] < 0):
+                invalid(path, "malformed " + key + " constraint")
+        for key in ("minimum", "maximum"):
+            if key in rule and (isinstance(rule[key], bool) or not isinstance(rule[key], (int, float))):
+                invalid(path, "malformed " + key + " constraint")
+        if "enum" in rule and not isinstance(rule["enum"], list):
+            invalid(path, "malformed enum constraint")
+        if "properties" in rule and not isinstance(rule["properties"], dict):
+            invalid(path, "malformed properties constraint")
+        if "required" in rule and (not isinstance(rule["required"], list) or any(not isinstance(x, str) for x in rule["required"])):
+            invalid(path, "malformed required constraint")
+        if "additionalProperties" in rule and not isinstance(rule["additionalProperties"], (bool, dict)):
+            invalid(path, "malformed additionalProperties constraint")
+        kind = rule.get("type")
+        types = {"object": dict, "array": list, "string": str,
+                 "boolean": bool, "null": type(None)}
+        if kind == "integer":
+            if isinstance(value, bool) or not isinstance(value, int):
+                invalid(path, "expected integer")
+        elif kind == "number":
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                invalid(path, "expected number")
+        elif kind in types:
+            if not isinstance(value, types[kind]):
+                invalid(path, "expected " + kind)
+        elif kind is not None:
+            invalid(path, "unsupported schema type")
+        if "enum" in rule:
+            choices = rule["enum"]
+            if not isinstance(choices, list) or value not in choices:
+                invalid(path, "value is not an allowed enum member")
+        if "const" in rule and value != rule["const"]:
+            invalid(path, "value does not match const")
+        if isinstance(value, str):
+            if len(value) < rule.get("minLength", 0):
+                invalid(path, "string is too short")
+            if "maxLength" in rule and len(value) > rule["maxLength"]:
+                invalid(path, "string is too long")
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            if "minimum" in rule and value < rule["minimum"]:
+                invalid(path, "number is below minimum")
+            if "maximum" in rule and value > rule["maximum"]:
+                invalid(path, "number is above maximum")
+        if isinstance(value, dict):
+            properties = rule.get("properties", {})
+            required = rule.get("required", [])
+            if not isinstance(properties, dict) or not isinstance(required, list) or any(not isinstance(x, str) for x in required):
+                invalid(path, "malformed object schema")
+            missing = [key for key in required if key not in value]
+            if missing:
+                invalid(path, "missing required property " + missing[0])
+            additional = rule.get("additionalProperties", True)
+            for key, item in value.items():
+                child_path = path + "." + key
+                if key in properties:
+                    check(properties[key], item, child_path, depth + 1)
+                elif additional is False:
+                    invalid(child_path, "additional property is not allowed")
+                elif isinstance(additional, dict):
+                    check(additional, item, child_path, depth + 1)
+        if isinstance(value, list):
+            if len(value) < rule.get("minItems", 0):
+                invalid(path, "array has too few items")
+            if "maxItems" in rule and len(value) > rule["maxItems"]:
+                invalid(path, "array has too many items")
+            items = rule.get("items")
+            if items is not None:
+                if not isinstance(items, dict):
+                    invalid(path, "malformed array item schema")
+                for index, item in enumerate(value):
+                    check(items, item, path + "[" + str(index) + "]", depth + 1)
+
+    if not isinstance(arguments, dict):
+        raise MCPError("tool arguments must be an object")
+    check(schema, arguments, "$", 0)
+    return arguments
+
+
 def call_read_only_tool(reader, writer, tools, name, arguments, request_id=4):
     """Call only a tool the server explicitly marks as read-only.
 
