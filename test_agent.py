@@ -415,5 +415,43 @@ class HttpTests(unittest.TestCase):
             self.assertIn('id="auth-form"', page)
             self.assertIn('id="register"', page)
 
+    def test_mcp_tool_routes_require_user_installation(self):
+        users = json.dumps({"alice-token": "alice", "bob-token": "bob"})
+        with patch.dict(os.environ, {"AGENT_USER_TOKENS": users}, clear=True):
+            self.assertEqual(self.get("/plugins/github/tools", "alice-token")[0], 404)
+            self.assertEqual(self.post("/plugins/github/tools/call", {
+                "tool": "search", "arguments": {}
+            }, "alice-token")[0], 404)
+            self.assertEqual(self.post("/plugins/github/install", {}, "alice-token")[0], 200)
+            self.assertEqual(self.get("/plugins/github/tools", "bob-token")[0], 404)
+
+    def test_mcp_tool_routes_discover_and_call_installed_plugin(self):
+        import mcp_runtime
+        users = json.dumps({"alice-token": "alice"})
+        discovered = [{"name": "search", "description": "Search data",
+                       "inputSchema": {"type": "object"},
+                       "annotations": {"readOnlyHint": True}}]
+        with patch.dict(os.environ, {"AGENT_USER_TOKENS": users}, clear=True):
+            self.assertEqual(self.post("/plugins/github/install", {}, "alice-token")[0], 200)
+            with patch.object(mcp_runtime, "discover_tools", return_value=discovered):
+                status, result = self.get("/plugins/github/tools", "alice-token")
+            self.assertEqual(status, 200)
+            self.assertEqual(result["tools"][0]["name"], "search")
+            with patch.object(mcp_runtime, "call_read_only", return_value={"content": []}) as call:
+                status, result = self.post("/plugins/github/tools/call", {
+                    "tool": "search", "arguments": {"query": "repo"}
+                }, "alice-token")
+            self.assertEqual(status, 200)
+            self.assertEqual(result["tool"], "search")
+            call.assert_called_once_with("github", "search", {"query": "repo"})
+
+    def test_mcp_tool_call_validates_payload(self):
+        users = json.dumps({"alice-token": "alice"})
+        with patch.dict(os.environ, {"AGENT_USER_TOKENS": users}, clear=True):
+            self.assertEqual(self.post("/plugins/github/install", {}, "alice-token")[0], 200)
+            self.assertEqual(self.post("/plugins/github/tools/call", {
+                "tool": "", "arguments": []
+            }, "alice-token")[0], 400)
+
 if __name__ == "__main__":
     unittest.main()
