@@ -46,17 +46,17 @@ def request(reader, writer, method, params=None, request_id=1):
             raise MCPError("MCP response has no result")
         return response["result"]
 
-def initialize(reader, writer):
+def initialize(reader, writer, request_id=1):
     result = request(reader, writer, "initialize", {
         "protocolVersion": PROTOCOL_VERSION,
         "capabilities": {},
         "clientInfo": {"name": "personal-ai-agent", "version": "0.1.0"}
-    })
+    }, request_id=request_id)
     notify(writer, "notifications/initialized")
     return result
 
-def list_tools(reader, writer):
-    result = request(reader, writer, "tools/list", {})
+def list_tools(reader, writer, request_id=2):
+    result = request(reader, writer, "tools/list", {}, request_id=request_id)
     return result.get("tools", [])
 
 def call_tool(reader, writer, name, arguments, request_id=3):
