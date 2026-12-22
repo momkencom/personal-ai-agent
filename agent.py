@@ -26,6 +26,8 @@ def record(db, task_id, event, detail):
 def plan_task(request, steps):
     if not isinstance(request, str) or not request.strip():
         raise ValueError("request must be a non-empty string")
+    if len(request) > 4000:
+        raise ValueError("request must be 4000 characters or fewer")
     if not isinstance(steps, list) or not 1 <= len(steps) <= 10:
         raise ValueError("steps must contain 1 to 10 actions")
     plan = []
@@ -74,6 +76,8 @@ def cancel_task(db, task_id):
 def generate_plan(request):
     if not isinstance(request, str) or not request.strip():
         raise ValueError("request must be a non-empty string")
+    if len(request) > 4000:
+        raise ValueError("request must be 4000 characters or fewer")
     if not os.getenv("OPENAI_API_KEY"):
         raise RuntimeError("OPENAI_API_KEY is not configured")
     schema = {
@@ -171,7 +175,7 @@ class Handler(BaseHTTPRequestHandler):
             payload = json.loads(self.rfile.read(length))
             if not isinstance(payload, dict):
                 return self.respond(400, {"error": "JSON body must be an object"})
-            with connect() as db:
+            with closing(connect()) as db, db:
                 if self.path in {"/tasks", "/tasks/plan"}:
                     summary = None
                     if self.path == "/tasks/plan":
