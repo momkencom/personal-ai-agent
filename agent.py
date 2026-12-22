@@ -1,6 +1,6 @@
 """Minimal, dependency-free task API for the Personal AI Agent MVP."""
 from __future__ import annotations
-import hashlib, json, os, sqlite3
+import hashlib, hmac, json, os, sqlite3
 from contextlib import closing
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -137,6 +137,16 @@ def generate_plan(request):
     return plan, parsed["summary"]
 
 class Handler(BaseHTTPRequestHandler):
+    def authorized(self):
+        token = os.getenv("AGENT_API_TOKEN")
+        return not token or hmac.compare_digest(self.headers.get("Authorization", ""), "Bearer " + token)
+
+    def unauthorized(self):
+        self.send_response(401)
+        self.send_header("WWW-Authenticate", "Bearer")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
     def respond(self, status, data):
         body = json.dumps(data).encode()
         self.send_response(status)
@@ -145,6 +155,8 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
     def do_GET(self):
+        if self.path not in {"/", "/health"} and not self.authorized():
+            return self.unauthorized()
         if self.path == "/":
             body = Path(__file__).with_name("index.html").read_bytes()
             self.send_response(200)
@@ -168,6 +180,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(200, {"task": dict(task), "audit": [dict(e) for e in events]})
         self.respond(404, {"error": "not found"})
     def do_POST(self):
+        if not self.authorized():
+            return self.unauthorized()
         try:
             length = int(self.headers.get("Content-Length", 0))
             if not 0 < length <= 1_048_576:
