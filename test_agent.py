@@ -6,20 +6,49 @@ class AgentTests(unittest.TestCase):
         self.db = sqlite3.connect(":memory:")
         self.db.row_factory = sqlite3.Row
         self.db.executescript("""
-            CREATE TABLE tasks(id TEXT, request TEXT, plan TEXT, status TEXT, approved TEXT);
-            CREATE TABLE audit(id INTEGER PRIMARY KEY, task_id TEXT, event TEXT, detail TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+            CREATE TABLE tasks(id TEXT, request TEXT, plan TEXT, status TEXT, approved TEXT,
+                               next_step INTEGER NOT NULL DEFAULT 0);
+            CREATE TABLE audit(id INTEGER PRIMARY KEY, task_id TEXT, event TEXT, detail TEXT,
+                               created_at TEXT DEFAULT CURRENT_TIMESTAMP);
         """)
+
+    def add_task(self, task_id, steps):
+        plan = agent.plan_task("test task", steps)
+        self.db.execute("INSERT INTO tasks VALUES(?,?,?,'planned',NULL,0)",
+                        (task_id, "test task", json.dumps(plan)))
+        return self.db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
+
     def test_safe_step_runs(self):
-        plan = agent.plan_task("hello", [{"tool":"mock","action":"echo","arguments":{"text":"hello"}}])
-        self.db.execute("INSERT INTO tasks VALUES('1','hello',?,'planned',NULL)", (json.dumps(plan),))
-        task = self.db.execute("SELECT * FROM tasks").fetchone()
+        task = self.add_task("1", [{"tool":"mock","action":"echo","arguments":{"text":"hello"}}])
         self.assertEqual(agent.execute(self.db, task)["status"], "succeeded")
-    def test_notify_waits_for_approval(self):
-        plan = agent.plan_task("send", [{"tool":"mock","action":"notify","arguments":{"to":"test"}}])
-        self.db.execute("INSERT INTO tasks VALUES('2','send',?,'planned',NULL)", (json.dumps(plan),))
-        task = self.db.execute("SELECT * FROM tasks").fetchone()
+        self.assertEqual(self.db.execute("SELECT next_step FROM tasks WHERE id='1'").fetchone()[0], 1)
+
+    def test_resume_does_not_repeat_completed_steps(self):
+        task = self.add_task("2", [
+            {"tool":"mock","action":"echo","arguments":{"text":"once"}},
+            {"tool":"mock","action":"notify","arguments":{"to":"test"}},
+            {"tool":"mock","action":"notify","arguments":{"to":"second"}},
+        ])
         self.assertEqual(agent.execute(self.db, task)["status"], "waiting_approval")
-        self.assertEqual(self.db.execute("SELECT status FROM tasks").fetchone()[0], "waiting_approval")
+        self.assertEqual(self.db.execute("SELECT next_step FROM tasks WHERE id='2'").fetchone()[0], 1)
+
+        for expected_status, expected_step in [("waiting_approval", 2), ("succeeded", 3)]:
+            pending = self.db.execute("SELECT detail FROM audit WHERE task_id='2' AND event='approval_required' ORDER BY id DESC LIMIT 1").fetchone()
+            index = json.loads(pending["detail"])["step"]
+            plan = json.loads(self.db.execute("SELECT plan FROM tasks WHERE id='2'").fetchone()[0])
+            import hashlib
+            fingerprint = hashlib.sha256(json.dumps([index, plan[index]], sort_keys=True).encode()).hexdigest()
+            self.db.execute("UPDATE tasks SET approved=? WHERE id='2'", (fingerprint,))
+            task = self.db.execute("SELECT * FROM tasks WHERE id='2'").fetchone()
+            self.assertEqual(agent.execute(self.db, task)["status"], expected_status)
+            self.assertEqual(self.db.execute("SELECT next_step FROM tasks WHERE id='2'").fetchone()[0], expected_step)
+
+        count = self.db.execute("SELECT COUNT(*) FROM audit WHERE task_id='2' AND event='step_succeeded' AND detail LIKE '%echo%'").fetchone()[0]
+        self.assertEqual(count, 1)
+
+    def test_unregistered_tool_is_rejected(self):
+        with self.assertRaises(ValueError):
+            agent.plan_task("bad", [{"tool":"shell","action":"run","arguments":{}}])
 
 if __name__ == "__main__":
     unittest.main()
