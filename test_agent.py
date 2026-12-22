@@ -82,7 +82,7 @@ class MCPRegistryTests(unittest.TestCase):
 
     def test_rejects_nul_bytes_in_executable_arguments(self):
         import mcp_registry
-        config = {"github": {"command": ["node", "bad\\x00server.js"]}}
+        config = {"github": {"command": ["node", "bad\x00server.js"]}}
         with self.assertRaisesRegex(mcp_registry.RegistryError, "command"):
             mcp_registry.load_server_spec(json.dumps(config), "github", {})
 
