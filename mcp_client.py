@@ -66,3 +66,20 @@ def call_tool(reader, writer, name, arguments, request_id=3):
         raise ValueError("tool arguments must be an object")
     return request(reader, writer, "tools/call",
                    {"name": name, "arguments": arguments}, request_id)
+
+
+def call_read_only_tool(reader, writer, tools, name, arguments, request_id=4):
+    """Call only a tool the server explicitly marks as read-only.
+
+    MCP annotations are server-provided hints, not a substitute for
+    deployment-level trust. Missing or false hints fail closed.
+    """
+    if not isinstance(tools, list):
+        raise ValueError("tools must be a list returned by tools/list")
+    matches = [tool for tool in tools if isinstance(tool, dict) and tool.get("name") == name]
+    if len(matches) != 1:
+        raise MCPError("MCP tool is missing or ambiguous")
+    annotations = matches[0].get("annotations")
+    if not isinstance(annotations, dict) or annotations.get("readOnlyHint") is not True:
+        raise MCPError("MCP tool is not explicitly marked read-only")
+    return call_tool(reader, writer, name, arguments, request_id)
