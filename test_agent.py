@@ -67,7 +67,12 @@ class MCPClientTests(unittest.TestCase):
                 mcp_client.validate_tool_arguments(schema, arguments)
 
     def test_tool_schema_validation_rejects_unsupported_or_malformed_schemas(self):
-        for schema in (None, [], {"type": "unknown"}, {"type": "object", "required": "query"}):
+        malformed = (
+            None, [], {"type": "unknown"}, {"type": "object", "required": "query"},
+            {"type": "object", "properties": {"q": {"type": "string", "minLength": "bad"}}},
+            {"type": "object", "minItems": -1}
+        )
+        for schema in malformed:
             with self.subTest(schema=schema), self.assertRaises(mcp_client.MCPError):
                 mcp_client.validate_tool_arguments(schema, {})
 
