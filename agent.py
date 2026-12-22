@@ -79,12 +79,17 @@ class Handler(BaseHTTPRequestHandler):
         self.respond(404, {"error": "not found"})
     def do_POST(self):
         try:
-            payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+            length = int(self.headers.get("Content-Length", 0))
+            if not 0 < length <= 1_048_576:
+                return self.respond(413, {"error": "request body must be between 1 byte and 1 MiB"})
+            payload = json.loads(self.rfile.read(length))
+            if not isinstance(payload, dict):
+                return self.respond(400, {"error": "JSON body must be an object"})
             with connect() as db:
                 if self.path == "/tasks":
                     plan = plan_task(payload.get("request"), payload.get("steps"))
                     task_id = str(uuid4())
-                    db.execute("INSERT INTO tasks VALUES(?,?,?,?,NULL)", (task_id, payload["request"], json.dumps(plan), "planned"))
+                    db.execute("INSERT INTO tasks(id,request,plan,status) VALUES(?,?,?,?)", (task_id, payload["request"], json.dumps(plan), "planned"))
                     record(db, task_id, "task_planned", {"steps": len(plan)})
                     task = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
                     return self.respond(201, {"id": task_id, **execute(db, task)})
