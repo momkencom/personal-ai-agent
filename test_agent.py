@@ -18,7 +18,7 @@ class MCPClientTests(unittest.TestCase):
 
     def test_list_and_call_mcp_tools(self):
         reader = io.StringIO(
-            json.dumps({"jsonrpc":"2.0","id":7,"result":{"tools":[{"name":"search"}]}}) + "\n" +
+            json.dumps({"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search"}]}}) + "\n" +
             json.dumps({"jsonrpc":"2.0","id":8,"result":{"content":[{"type":"text","text":"ok"}]}}) + "\n")
         writer = io.StringIO()
         self.assertEqual(mcp_client.list_tools(reader, writer), [{"name":"search"}])
