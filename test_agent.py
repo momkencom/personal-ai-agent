@@ -33,7 +33,7 @@ class MCPClientTests(unittest.TestCase):
 
     def test_read_only_policy_fails_closed_for_write_or_unannotated_tools(self):
         writer = io.StringIO()
-        response = io.StringIO(json.dumps({"jsonrpc":"2.0","id":9,"result":{"content":[]}}) + "\\n")
+        response = io.StringIO(json.dumps({"jsonrpc":"2.0","id":9,"result":{"content":[]}}) + "\n")
         for tool in ({"name":"send_email"}, {"name":"send_email","annotations":{"readOnlyHint":False}}):
             with self.subTest(tool=tool), self.assertRaisesRegex(mcp_client.MCPError, "not explicitly marked read-only"):
                 mcp_client.call_read_only_tool(response, writer, [tool], "send_email", {})
