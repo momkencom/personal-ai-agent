@@ -65,6 +65,10 @@ class AgentTests(unittest.TestCase):
         status, _ = agent.cancel_task(self.db, "done")
         self.assertEqual(status, 409)
 
+    def test_request_length_is_bounded(self):
+        with self.assertRaisesRegex(ValueError, "4000"):
+            agent.plan_task("x" * 4001, [{"tool":"mock","action":"echo","arguments":{}}])
+
     def test_unregistered_tool_is_rejected(self):
         with self.assertRaises(ValueError):
             agent.plan_task("bad", [{"tool":"shell","action":"run","arguments":{}}])
