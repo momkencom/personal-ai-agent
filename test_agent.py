@@ -1,4 +1,4 @@
-import hashlib, json, sqlite3, unittest
+import hashlib, json, os, sqlite3, tempfile, unittest
 import agent
 
 class AgentTests(unittest.TestCase):
@@ -48,6 +48,22 @@ class AgentTests(unittest.TestCase):
     def test_unregistered_tool_is_rejected(self):
         with self.assertRaises(ValueError):
             agent.plan_task("bad", [{"tool":"shell","action":"run","arguments":{}}])
+
+    def test_existing_database_gets_progress_column(self):
+        with tempfile.TemporaryDirectory() as directory:
+            old_db = os.path.join(directory, "old.db")
+            previous = agent.DB
+            try:
+                agent.DB = old_db
+                db = sqlite3.connect(old_db)
+                db.execute("CREATE TABLE tasks (id TEXT, request TEXT, plan TEXT, status TEXT, approved TEXT)")
+                db.commit()
+                db.close()
+                with agent.connect() as migrated:
+                    columns = {row["name"] for row in migrated.execute("PRAGMA table_info(tasks)")}
+                self.assertIn("next_step", columns)
+            finally:
+                agent.DB = previous
 
 if __name__ == "__main__":
     unittest.main()
