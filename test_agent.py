@@ -120,6 +120,9 @@ class AgentTests(unittest.TestCase):
 class HttpTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        cls.previous_db = agent.DB
+        agent.DB = os.path.join(cls.temp.name, "http.db")
         cls.server = agent.HTTPServer(("127.0.0.1", 0), agent.Handler)
         cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
         cls.thread.start()
@@ -130,11 +133,48 @@ class HttpTests(unittest.TestCase):
         cls.server.shutdown()
         cls.server.server_close()
         cls.thread.join()
+        agent.DB = cls.previous_db
+        cls.temp.cleanup()
+
+    def post(self, path, payload):
+        request = __import__("urllib.request", fromlist=["Request"]).Request(
+            self.base + path, data=json.dumps(payload).encode(),
+            headers={"Content-Type": "application/json"}, method="POST")
+        try:
+            with urlopen(request) as response:
+                return response.status, json.loads(response.read())
+        except __import__("urllib.error", fromlist=["HTTPError"]).HTTPError as error:
+            return error.code, json.loads(error.read())
 
     def test_health_endpoint(self):
         with urlopen(self.base + "/health") as response:
             self.assertEqual(response.status, 200)
             self.assertIn('"status": "ok"', response.read().decode())
+
+    def test_http_task_approval_lifecycle(self):
+        status, created = self.post("/tasks", {"request":"send a preview", "steps":[
+            {"tool":"mock","action":"notify","arguments":{"message":"hello"}}
+        ]})
+        self.assertEqual(status, 201)
+        self.assertEqual(created["status"], "waiting_approval")
+        status, approved = self.post("/tasks/" + created["id"] + "/approve", {})
+        self.assertEqual(status, 200)
+        self.assertEqual(approved["status"], "succeeded")
+
+    def test_http_pending_task_can_be_cancelled(self):
+        status, created = self.post("/tasks", {"request":"send a preview", "steps":[
+            {"tool":"mock","action":"notify","arguments":{"message":"hello"}}
+        ]})
+        self.assertEqual(status, 201)
+        status, cancelled = self.post("/tasks/" + created["id"] + "/cancel", {})
+        self.assertEqual(status, 200)
+        self.assertEqual(cancelled["status"], "cancelled")
+
+    def test_ai_route_returns_clear_error_without_key(self):
+        with patch.dict(os.environ, {}, clear=True):
+            status, result = self.post("/tasks/plan", {"request":"plan something"})
+        self.assertEqual(status, 503)
+        self.assertIn("OPENAI_API_KEY", result["error"])
 
     def test_dashboard_is_served(self):
         with urlopen(self.base + "/") as response:
