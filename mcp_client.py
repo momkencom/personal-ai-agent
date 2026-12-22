@@ -77,6 +77,20 @@ def validate_tool_arguments(schema, arguments):
     def check(rule, value, path, depth):
         if depth > 32 or not isinstance(rule, dict):
             invalid(path, "invalid or excessively nested schema")
+        for key in ("minLength", "maxLength", "minItems", "maxItems"):
+            if key in rule and (isinstance(rule[key], bool) or not isinstance(rule[key], int) or rule[key] < 0):
+                invalid(path, "malformed " + key + " constraint")
+        for key in ("minimum", "maximum"):
+            if key in rule and (isinstance(rule[key], bool) or not isinstance(rule[key], (int, float))):
+                invalid(path, "malformed " + key + " constraint")
+        if "enum" in rule and not isinstance(rule["enum"], list):
+            invalid(path, "malformed enum constraint")
+        if "properties" in rule and not isinstance(rule["properties"], dict):
+            invalid(path, "malformed properties constraint")
+        if "required" in rule and (not isinstance(rule["required"], list) or any(not isinstance(x, str) for x in rule["required"])):
+            invalid(path, "malformed required constraint")
+        if "additionalProperties" in rule and not isinstance(rule["additionalProperties"], (bool, dict)):
+            invalid(path, "malformed additionalProperties constraint")
         kind = rule.get("type")
         types = {"object": dict, "array": list, "string": str,
                  "boolean": bool, "null": type(None)}
