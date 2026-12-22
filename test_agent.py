@@ -3,6 +3,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from unittest.mock import patch
 import agent
+import mcp_client
 
 class MCPClientTests(unittest.TestCase):
     def test_initialize_negotiates_and_sends_initialized_notification(self):
