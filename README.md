@@ -17,4 +17,4 @@ Open http://127.0.0.1:8000 after starting the server. The dashboard creates mock
 The mock connector supports echo (automatic) and notify (approval-gated simulation; it sends nothing). The AI planner currently plans only these mock actions; real connectors are not yet available. SQLite stores tasks and append-only audit events, including the next uncompleted step so approval resumes do not replay completed work. Set AGENT_DB and PORT to override defaults. Set OPENAI_API_KEY to enable AI planning and OPENAI_MODEL to choose the model (defaults to gpt-6.3-astra).
 
 ## Security boundary
-The server binds to localhost. Do not expose it publicly: authentication, tenant isolation, encrypted connector credentials, real model planning and production adapters are not implemented. High-impact actions must remain approval-gated when real adapters are added.
+The server binds to localhost. Do not expose it publicly: authentication, tenant isolation, encrypted connector credentials and production adapters are not implemented. High-impact actions must remain approval-gated when real adapters are added.
