@@ -60,14 +60,14 @@ class MCPClientTests(unittest.TestCase):
 class MCPProcessTests(unittest.TestCase):
     def test_starts_lists_and_calls_only_read_only_tools(self):
         script = (
-            "import json,sys\\n"
-            "for line in sys.stdin:\\n"
-            " m=json.loads(line)\\n"
-            " if m['method']=='initialize': r={'protocolVersion':'2025-03-26'}\\n"
-            " elif m['method']=='tools/list': r={'tools':[{'name':'lookup','annotations':{'readOnlyHint':True}},{'name':'send','annotations':{'readOnlyHint':False}}]}\\n"
-            " elif m['method']=='tools/call': r={'content':[{'type':'text','text':'ok'}]}\\n"
-            " else: continue\\n"
-            " if 'id' in m: print(json.dumps({'jsonrpc':'2.0','id':m['id'],'result':r}),flush=True)\\n"
+            "import json,sys\n"
+            "for line in sys.stdin:\n"
+            " m=json.loads(line)\n"
+            " if m['method']=='initialize': r={'protocolVersion':'2025-03-26'}\n"
+            " elif m['method']=='tools/list': r={'tools':[{'name':'lookup','annotations':{'readOnlyHint':True}},{'name':'send','annotations':{'readOnlyHint':False}}]}\n"
+            " elif m['method']=='tools/call': r={'content':[{'type':'text','text':'ok'}]}\n"
+            " else: continue\n"
+            " if 'id' in m: print(json.dumps({'jsonrpc':'2.0','id':m['id'],'result':r}),flush=True)\n"
         )
         server = mcp_process.MCPProcess({"command":[sys.executable,"-u","-c",script],"env":{}}, timeout=2)
         try:
@@ -80,7 +80,7 @@ class MCPProcessTests(unittest.TestCase):
         self.assertIsNone(server.process)
 
     def test_times_out_and_stops_unresponsive_server(self):
-        script = "import sys,time\\nfor line in sys.stdin: time.sleep(2)\\n"
+        script = "import sys,time\nfor line in sys.stdin: time.sleep(2)\n"
         server = mcp_process.MCPProcess({"command":[sys.executable,"-u","-c",script],"env":{}}, timeout=0.1)
         with self.assertRaisesRegex(mcp_client.MCPError, "timed out"):
             server.start()
