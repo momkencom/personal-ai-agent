@@ -31,6 +31,30 @@ class MCPClientTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             mcp_client.call_tool(io.StringIO(), io.StringIO(), "search", [])
 
+    def test_read_only_policy_fails_closed_for_write_or_unannotated_tools(self):
+        writer = io.StringIO()
+        response = io.StringIO(json.dumps({"jsonrpc":"2.0","id":9,"result":{"content":[]}}) + "\\n")
+        for tool in ({"name":"send_email"}, {"name":"send_email","annotations":{"readOnlyHint":False}}):
+            with self.subTest(tool=tool), self.assertRaisesRegex(mcp_client.MCPError, "not explicitly marked read-only"):
+                mcp_client.call_read_only_tool(response, writer, [tool], "send_email", {})
+        self.assertEqual(writer.getvalue(), "")
+
+    def test_read_only_policy_allows_explicit_read_only_tool(self):
+        reader = io.StringIO(json.dumps({"jsonrpc":"2.0","id":7,"result":{"content":[{"type":"text","text":"ok"}]}}) + "\\n")
+        writer = io.StringIO()
+        result = mcp_client.call_read_only_tool(reader, writer, [
+            {"name":"search_mail","annotations":{"readOnlyHint":True}}
+        ], "search_mail", {"query":"invoice"}, 7)
+        self.assertEqual(result["content"][0]["text"], "ok")
+        self.assertEqual(json.loads(writer.getvalue())['method'], "tools/call")
+
+    def test_read_only_policy_rejects_duplicate_tool_names(self):
+        with self.assertRaisesRegex(mcp_client.MCPError, "missing or ambiguous"):
+            mcp_client.call_read_only_tool(io.StringIO(), io.StringIO(), [
+                {"name":"search","annotations":{"readOnlyHint":True}},
+                {"name":"search","annotations":{"readOnlyHint":True}}
+            ], "search", {})
+
 class AgentTests(unittest.TestCase):
     def setUp(self):
         self.db = sqlite3.connect(":memory:")
