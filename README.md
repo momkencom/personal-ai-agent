@@ -58,4 +58,4 @@ Example (replace commands and provide the referenced environment variables in th
 }
 ```
 
-This commit adds validation and resolution only. It does not launch subprocesses, expose plugin tools over HTTP, or connect a provider. Do not configure untrusted commands; process supervision, timeouts, output limits, and approval-bound write execution are separate required steps before live use.
+The registry loader validates and resolves configuration only. `mcp_process.py` can start one trusted stdio server with `shell=False`, bounded response lines, response timeouts and deterministic shutdown; it discovers tools and permits calls only when a tool is explicitly annotated read-only. It is a library primitive, not wired to HTTP or marketplace installs. Do not configure untrusted commands. Per-user OAuth, encrypted credentials, write approvals and live provider integrations remain unimplemented.
