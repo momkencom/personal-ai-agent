@@ -40,7 +40,11 @@ def call_read_only(plugin_id, name, arguments, environ=None):
     """Call a single explicitly annotated read-only tool and close the server."""
     server = _server(plugin_id, os.environ if environ is None else environ)
     try:
-        server.start()
+        tools = server.start()
+        matches = [tool for tool in tools if isinstance(tool, dict) and tool.get("name") == name]
+        if len(matches) != 1:
+            raise mcp_client.MCPError("MCP tool is missing or ambiguous")
+        mcp_client.validate_tool_arguments(matches[0].get("inputSchema", {}), arguments)
         return server.call_read_only(name, arguments)
     except (mcp_client.MCPError, ValueError) as error:
         raise MCPRuntimeError(str(error)) from None
