@@ -2,6 +2,7 @@
 from __future__ import annotations
 import hashlib, json, os, sqlite3
 from contextlib import closing
+from pathlib import Path
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from uuid import uuid4
 
@@ -65,6 +66,13 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
     def do_GET(self):
+        if self.path == "/":
+            body = Path(__file__).with_name("index.html").read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            return self.wfile.write(body)
         if self.path == "/health":
             return self.respond(200, {"status": "ok"})
         if self.path == "/tasks":
