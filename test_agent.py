@@ -1,4 +1,5 @@
-import hashlib, json, os, sqlite3, tempfile, threading, unittest\nfrom urllib.request import urlopen
+import hashlib, json, os, sqlite3, tempfile, threading, unittest
+from urllib.request import urlopen
 import agent
 
 class AgentTests(unittest.TestCase):
