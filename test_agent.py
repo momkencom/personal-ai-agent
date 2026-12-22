@@ -47,6 +47,24 @@ class AgentTests(unittest.TestCase):
         count = self.db.execute("SELECT COUNT(*) FROM audit WHERE task_id='2' AND event='step_succeeded' AND detail LIKE '%echo%'").fetchone()[0]
         self.assertEqual(count, 1)
 
+    def test_pending_task_can_be_cancelled(self):
+        task = self.add_task("cancel-me", [
+            {"tool":"mock","action":"notify","arguments":{"message":"preview"}}
+        ])
+        self.assertEqual(agent.execute(self.db, task)["status"], "waiting_approval")
+        status, result = agent.cancel_task(self.db, "cancel-me")
+        self.assertEqual(status, 200)
+        self.assertEqual(result["status"], "cancelled")
+        self.assertEqual(self.db.execute("SELECT status FROM tasks WHERE id='cancel-me'").fetchone()[0], "cancelled")
+
+    def test_completed_task_cannot_be_cancelled(self):
+        task = self.add_task("done", [
+            {"tool":"mock","action":"echo","arguments":{"message":"done"}}
+        ])
+        agent.execute(self.db, task)
+        status, _ = agent.cancel_task(self.db, "done")
+        self.assertEqual(status, 409)
+
     def test_unregistered_tool_is_rejected(self):
         with self.assertRaises(ValueError):
             agent.plan_task("bad", [{"tool":"shell","action":"run","arguments":{}}])
