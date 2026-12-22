@@ -1,6 +1,6 @@
 # Personal AI Agent
 
-A minimal, dependency-free first backend slice for planning and executing tasks.
+A minimal, dependency-free task API and browser console for the first agent execution slice.
 
 ## Run
 Requires Python 3.10+; no third-party packages.
@@ -8,8 +8,8 @@ Requires Python 3.10+; no third-party packages.
     python -m unittest -v
     python agent.py
 
-## API
-- POST /tasks — JSON body: {"request":"...","steps":[{"tool":"mock","action":"echo","arguments":{}}]}
+## Browser console
+Open http://127.0.0.1:8000 after starting the server. The dashboard creates mock tasks, lists recent tasks, displays audit events and lets you approve a pending simulated notification. It intentionally uses no frontend framework.\n\n## API\n- GET / — browser task console.\n- POST /tasks — JSON body: {"request":"...","steps":[{"tool":"mock","action":"echo","arguments":{}}]}
 - GET /health — process health check.\n- GET /tasks — list tasks.
 - GET /tasks/{id} — task and audit events.
 - POST /tasks/{id}/approve — approve the exact pending high-risk action.
