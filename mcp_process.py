@@ -45,7 +45,7 @@ class MCPProcess:
         self.reader = _QueueReader(self.messages, timeout)
         self.tools = []
         self._lock = threading.RLock()
-        self._request_id = 0
+        self._request_id = 2
 
     def start(self):
         with self._lock:
@@ -60,8 +60,8 @@ class MCPProcess:
                 raise mcp_client.MCPError("could not start configured MCP server") from None
             threading.Thread(target=self._read_output, daemon=True).start()
             try:
-                mcp_client.initialize(self.reader, self.process.stdin)
-                self.tools = mcp_client.list_tools(self.reader, self.process.stdin)
+                mcp_client.initialize(self.reader, self.process.stdin, request_id=1)
+                self.tools = mcp_client.list_tools(self.reader, self.process.stdin, request_id=2)
                 if not isinstance(self.tools, list):
                     raise mcp_client.MCPError("MCP server returned an invalid tool list")
                 return self.tools
