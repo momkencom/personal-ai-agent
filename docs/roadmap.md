@@ -15,7 +15,7 @@
 - [x] Unit, planner, migration, and HTTP task-lifecycle tests.
 
 ## Milestone 2 — First usable interface
-- [ ] Authentication and user-scoped task API.
+- [x] Configurable per-user bearer tokens and user-scoped task API (admin-provisioned tokens; no self-service signup).
 - [ ] Web chat/task submission.
 - [x] Minimal dashboard with task history, audit details and approval action.
 - [ ] Safe cancellation and retry controls.
