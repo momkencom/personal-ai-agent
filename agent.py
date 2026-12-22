@@ -1,0 +1,108 @@
+"""Minimal, dependency-free task API for the Personal AI Agent MVP."""
+from __future__ import annotations
+import hashlib, json, os, sqlite3
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from uuid import uuid4
+
+DB = os.getenv("AGENT_DB", "agent.db")
+HIGH_RISK = {"notify"}
+
+def connect():
+    db = sqlite3.connect(DB)
+    db.row_factory = sqlite3.Row
+    db.execute("CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, request TEXT NOT NULL, plan TEXT NOT NULL, status TEXT NOT NULL, approved TEXT)")
+    db.execute("CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY, task_id TEXT NOT NULL, event TEXT NOT NULL, detail TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)")
+    return db
+
+def record(db, task_id, event, detail):
+    db.execute("INSERT INTO audit(task_id,event,detail) VALUES(?,?,?)", (task_id, event, json.dumps(detail, sort_keys=True)))
+
+def plan_task(request, steps):
+    if not isinstance(request, str) or not request.strip():
+        raise ValueError("request must be a non-empty string")
+    if not isinstance(steps, list) or not 1 <= len(steps) <= 10:
+        raise ValueError("steps must contain 1 to 10 actions")
+    plan = []
+    for step in steps:
+        if not isinstance(step, dict) or step.get("tool") != "mock":
+            raise ValueError("only the registered mock tool is available")
+        action, args = step.get("action"), step.get("arguments", {})
+        if action not in {"echo", "notify"} or not isinstance(args, dict):
+            raise ValueError("invalid mock action or arguments")
+        plan.append({"tool": "mock", "action": action, "arguments": args})
+    return plan
+
+def execute(db, task):
+    plan = json.loads(task["plan"])
+    results = []
+    for index, step in enumerate(plan):
+        fingerprint = hashlib.sha256(json.dumps([index, step], sort_keys=True).encode()).hexdigest()
+        action = step["action"]
+        if action in HIGH_RISK and task["approved"] != fingerprint:
+            db.execute("UPDATE tasks SET status='waiting_approval' WHERE id=?", (task["id"],))
+            record(db, task["id"], "approval_required", {"step": index, "action": action, "fingerprint": fingerprint})
+            return {"status": "waiting_approval", "step": index}
+        result = {"accepted": True, "echo": step["arguments"]} if action == "echo" else {"simulated": True, "message": "No message was sent."}
+        results.append(result)
+        record(db, task["id"], "step_succeeded", {"step": index, "action": action, "result": result})
+    db.execute("UPDATE tasks SET status='succeeded' WHERE id=?", (task["id"],))
+    record(db, task["id"], "task_succeeded", {"steps": len(results)})
+    return {"status": "succeeded", "results": results}
+
+class Handler(BaseHTTPRequestHandler):
+    def respond(self, status, data):
+        body = json.dumps(data).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+    def do_GET(self):
+        if self.path == "/tasks":
+            with connect() as db:
+                rows = db.execute("SELECT id,request,status FROM tasks ORDER BY rowid DESC").fetchall()
+                return self.respond(200, [dict(row) for row in rows])
+        if self.path.startswith("/tasks/"):
+            task_id = self.path.split("/")[2]
+            with connect() as db:
+                task = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
+                if not task:
+                    return self.respond(404, {"error": "task not found"})
+                events = db.execute("SELECT event,detail,created_at FROM audit WHERE task_id=? ORDER BY id", (task_id,)).fetchall()
+                return self.respond(200, {"task": dict(task), "audit": [dict(e) for e in events]})
+        self.respond(404, {"error": "not found"})
+    def do_POST(self):
+        try:
+            payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+            with connect() as db:
+                if self.path == "/tasks":
+                    plan = plan_task(payload.get("request"), payload.get("steps"))
+                    task_id = str(uuid4())
+                    db.execute("INSERT INTO tasks VALUES(?,?,?,?,NULL)", (task_id, payload["request"], json.dumps(plan), "planned"))
+                    record(db, task_id, "task_planned", {"steps": len(plan)})
+                    task = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
+                    return self.respond(201, {"id": task_id, **execute(db, task)})
+                parts = self.path.strip("/").split("/")
+                if len(parts) == 3 and parts[0] == "tasks" and parts[2] == "approve":
+                    task = db.execute("SELECT * FROM tasks WHERE id=?", (parts[1],)).fetchone()
+                    if not task or task["status"] != "waiting_approval":
+                        return self.respond(409, {"error": "no pending approval"})
+                    plan = json.loads(task["plan"])
+                    index = next((i for i, s in enumerate(plan) if s["action"] in HIGH_RISK), None)
+                    if index is None:
+                        return self.respond(409, {"error": "no approvable action"})
+                    fingerprint = hashlib.sha256(json.dumps([index, plan[index]], sort_keys=True).encode()).hexdigest()
+                    db.execute("UPDATE tasks SET approved=?,status='running' WHERE id=?", (fingerprint, parts[1]))
+                    record(db, parts[1], "action_approved", {"step": index})
+                    task = db.execute("SELECT * FROM tasks WHERE id=?", (parts[1],)).fetchone()
+                    return self.respond(200, execute(db, task))
+            self.respond(404, {"error": "not found"})
+        except (ValueError, TypeError, json.JSONDecodeError) as exc:
+            self.respond(400, {"error": str(exc)})
+    def log_message(self, *_):
+        pass
+
+if __name__ == "__main__":
+    server = HTTPServer(("127.0.0.1", int(os.getenv("PORT", "8000"))), Handler)
+    print(f"Agent API listening on http://127.0.0.1:{server.server_port}")
+    server.serve_forever()
