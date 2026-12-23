@@ -79,7 +79,7 @@ def validate_tool_arguments(schema, arguments):
             invalid(path, "invalid or excessively nested schema")
         supported = {"object", "array", "string", "boolean", "null", "integer", "number"}
         kind = rule.get("type")
-        if kind is not None and kind not in supported:
+        if kind is not None and (not isinstance(kind, str) or kind not in supported):
             invalid(path, "unsupported schema type")
         for low, high in (("minLength", "maxLength"), ("minItems", "maxItems")):
             for key in (low, high):
