@@ -76,6 +76,26 @@ class MCPClientTests(unittest.TestCase):
             with self.subTest(schema=schema), self.assertRaises(mcp_client.MCPError):
                 mcp_client.validate_tool_arguments(schema, {})
 
+    def test_schema_preflight_rejects_invalid_unused_nested_constraints(self):
+        malformed = (
+            {"type": "object", "properties": {"optional": {"type": "string", "minLength": "bad"}}},
+            {"type": "object", "properties": {"optional": {"type": "array", "items": []}}},
+            {"type": "object", "properties": {"optional": {"type": "integer", "minimum": 5, "maximum": 2}}},
+            {"type": "object", "minLength": 4, "maxLength": 2},
+            {"type": "object", "required": ["x", "x"]},
+            {"type": "object", "additionalProperties": {"type": "wat"}},
+        )
+        for schema in malformed:
+            with self.subTest(schema=schema), self.assertRaises(mcp_client.MCPError):
+                mcp_client.validate_tool_arguments(schema, {})
+
+    def test_schema_preflight_accepts_valid_unused_nested_constraints(self):
+        schema = {"type": "object", "properties": {
+            "optional": {"type": "array", "minItems": 1, "maxItems": 3,
+                         "items": {"type": "string", "minLength": 1}}
+        }}
+        self.assertEqual(mcp_client.validate_tool_arguments(schema, {}), {})
+
     def test_read_only_policy_fails_closed_for_write_or_unannotated_tools(self):
         writer = io.StringIO()
         response = io.StringIO(json.dumps({"jsonrpc":"2.0","id":9,"result":{"content":[]}}) + "\n")
