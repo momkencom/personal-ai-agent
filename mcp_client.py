@@ -74,6 +74,44 @@ def validate_tool_arguments(schema, arguments):
     def invalid(path, reason):
         raise MCPError("invalid tool arguments at " + path + ": " + reason)
 
+    def validate_schema(rule, path, depth):
+        if depth > 32 or not isinstance(rule, dict):
+            invalid(path, "invalid or excessively nested schema")
+        supported = {"object", "array", "string", "boolean", "null", "integer", "number"}
+        kind = rule.get("type")
+        if kind is not None and kind not in supported:
+            invalid(path, "unsupported schema type")
+        for low, high in (("minLength", "maxLength"), ("minItems", "maxItems")):
+            for key in (low, high):
+                if key in rule and (isinstance(rule[key], bool) or not isinstance(rule[key], int) or rule[key] < 0):
+                    invalid(path, "malformed " + key + " constraint")
+            if low in rule and high in rule and rule[low] > rule[high]:
+                invalid(path, low + " exceeds " + high)
+        for key in ("minimum", "maximum"):
+            if key in rule and (isinstance(rule[key], bool) or not isinstance(rule[key], (int, float)) or not __import__("math").isfinite(rule[key])):
+                invalid(path, "malformed " + key + " constraint")
+        if "minimum" in rule and "maximum" in rule and rule["minimum"] > rule["maximum"]:
+            invalid(path, "minimum exceeds maximum")
+        if "enum" in rule and (not isinstance(rule["enum"], list) or not rule["enum"]):
+            invalid(path, "malformed enum constraint")
+        if "properties" in rule:
+            if not isinstance(rule["properties"], dict) or any(not isinstance(k, str) for k in rule["properties"]):
+                invalid(path, "malformed properties constraint")
+            for key, child in rule["properties"].items():
+                validate_schema(child, path + "." + key, depth + 1)
+        if "required" in rule:
+            required = rule["required"]
+            if not isinstance(required, list) or any(not isinstance(k, str) for k in required) or len(set(required)) != len(required):
+                invalid(path, "malformed required constraint")
+        if "additionalProperties" in rule:
+            extra = rule["additionalProperties"]
+            if not isinstance(extra, (bool, dict)):
+                invalid(path, "malformed additionalProperties constraint")
+            if isinstance(extra, dict):
+                validate_schema(extra, path + ".*", depth + 1)
+        if "items" in rule:
+            validate_schema(rule["items"], path + "[]", depth + 1)
+
     def check(rule, value, path, depth):
         if depth > 32 or not isinstance(rule, dict):
             invalid(path, "invalid or excessively nested schema")
@@ -152,6 +190,7 @@ def validate_tool_arguments(schema, arguments):
 
     if not isinstance(arguments, dict):
         raise MCPError("tool arguments must be an object")
+    validate_schema(schema, "$", 0)
     check(schema, arguments, "$", 0)
     return arguments
 
