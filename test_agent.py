@@ -187,6 +187,35 @@ class MCPProcessTests(unittest.TestCase):
         self.assertIsNone(server.process)
 
 
+    def test_rejects_invalid_mcp_process_configuration(self):
+        invalid_cases = [
+            (None, 10),
+            ({"command": ["python"], "env": []}, 10),
+            ({"command": ["python"], "env": {"BAD=NAME": "value"}}, 10),
+            ({"command": ["python"], "env": {"BAD": "value\\0"}}, 10),
+            ({"command": ["python"], "env": {"PATH": "/tmp"}}, 10),
+            ({"command": ["python"], "env": {"NÄME": "value"}}, 10),
+            ({"command": ["python"], "env": {}}, 0),
+            ({"command": ["python"], "env": {}}, -1),
+            ({"command": ["python"], "env": {}}, float("inf")),
+            ({"command": ["python"], "env": {}}, float("nan")),
+            ({"command": ["python"], "env": {}}, 301),
+            ({"command": ["python"], "env": {}}, True),
+        ]
+        for spec, timeout in invalid_cases:
+            with self.subTest(spec=spec, timeout=timeout):
+                with self.assertRaises(ValueError):
+                    mcp_process.MCPProcess(spec, timeout=timeout)
+
+    def test_accepts_valid_bounded_timeout_and_child_environment(self):
+        server = mcp_process.MCPProcess(
+            {"command": ["python"], "env": {"PROVIDER_TOKEN": "secret"}},
+            timeout=0.5,
+        )
+        self.assertEqual(server.timeout, 0.5)
+        self.assertEqual(server.env["PROVIDER_TOKEN"], "secret")
+        self.assertIn("PATH", server.env)
+
     def test_oversized_stdout_line_fails_and_cleans_up_process(self):
         script = (
             "import sys\n"
