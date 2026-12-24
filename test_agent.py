@@ -28,6 +28,12 @@ class MCPClientTests(unittest.TestCase):
         requests = [json.loads(line) for line in writer.getvalue().splitlines()]
         self.assertEqual([requests[0]["id"], requests[2]["id"]], [11, 12])
 
+    def test_tools_list_rejects_malformed_result_shapes(self):
+        for result in (None, [], {}, {"tools": {}}, {"tools": "search"}):
+            payload = {"jsonrpc": "2.0", "id": 2, "result": result}
+            with self.subTest(result=result), self.assertRaisesRegex(mcp_client.MCPError, "invalid result"):
+                mcp_client.list_tools(io.StringIO(json.dumps(payload) + "\n"), io.StringIO())
+
     def test_list_and_call_mcp_tools(self):
         reader = io.StringIO(
             json.dumps({"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search"}]}}) + "\n" +
