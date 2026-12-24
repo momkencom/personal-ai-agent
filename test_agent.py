@@ -188,7 +188,11 @@ class MCPProcessTests(unittest.TestCase):
 
 
     def test_oversized_stdout_line_fails_and_cleans_up_process(self):
-        script = "import sys\\nfor line in sys.stdin:\\n if 'initialize' in line: sys.stdout.write('x' * 1048577 + '\\\\n'); sys.stdout.flush()\\n"
+        script = (
+            "import sys\n"
+            "for line in sys.stdin:\n"
+            " if 'initialize' in line: sys.stdout.write('x' * 1048577 + chr(10)); sys.stdout.flush()\n"
+        )
         server = mcp_process.MCPProcess(
             {"command": [sys.executable, "-u", "-c", script], "env": {}},
             timeout=2,
@@ -199,7 +203,7 @@ class MCPProcessTests(unittest.TestCase):
         self.assertFalse(server._reader_thread.is_alive())
 
     def test_process_exit_before_response_is_reported_and_cleaned_up(self):
-        script = "import sys\\nsys.stdin.readline()\\n"
+        script = "import sys\nsys.stdin.readline()\n"
         server = mcp_process.MCPProcess(
             {"command": [sys.executable, "-u", "-c", script], "env": {}},
             timeout=2,
@@ -211,15 +215,15 @@ class MCPProcessTests(unittest.TestCase):
 
     def test_close_unblocks_reader_when_bounded_queue_is_full(self):
         script = (
-            "import json,sys\\n"
-            "for line in sys.stdin:\\n"
-            " m=json.loads(line)\\n"
-            " if m['method']=='initialize': r={'protocolVersion':'2025-03-26'}\\n"
-            " elif m['method']=='tools/list': r={'tools':[]}\\n"
-            " else: continue\\n"
-            " if 'id' in m: print(json.dumps({'jsonrpc':'2.0','id':m['id'],'result':r}),flush=True)\\n"
-            " if m['method']=='tools/list':\\n"
-            "  [print(json.dumps({'jsonrpc':'2.0','method':'notifications/progress','params':{}}),flush=True) for _ in range(40)]\\n"
+            "import json,sys\n"
+            "for line in sys.stdin:\n"
+            " m=json.loads(line)\n"
+            " if m['method']=='initialize': r={'protocolVersion':'2025-03-26'}\n"
+            " elif m['method']=='tools/list': r={'tools':[]}\n"
+            " else: continue\n"
+            " if 'id' in m: print(json.dumps({'jsonrpc':'2.0','id':m['id'],'result':r}),flush=True)\n"
+            " if m['method']=='tools/list':\n"
+            "  [print(json.dumps({'jsonrpc':'2.0','method':'notifications/progress','params':{}}),flush=True) for _ in range(40)]\n"
         )
         server = mcp_process.MCPProcess(
             {"command": [sys.executable, "-u", "-c", script], "env": {}},
