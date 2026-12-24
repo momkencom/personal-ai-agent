@@ -2,15 +2,16 @@
 
 Prioritized backlog; update after each verified increment.
 
-1. Verify MCP JSON-RPC hardening
-   - Run `python -m unittest -v`.
+1. Verify MCP protocol and process lifecycle changes
+   - Run `python -m unittest -v` in a real checkout.
    - Confirm valid initialize/tools/list/tools/call flows still work.
-   - Confirm malformed envelopes, mismatched IDs, malformed errors and invalid tools/list results fail closed.
-   - Check GitHub Actions for the PR head SHA; do not infer success from missing runs.
+   - Confirm malformed JSON-RPC envelopes, mismatched IDs, malformed errors and invalid tools/list results fail closed.
+   - Confirm oversized stdout lines, early child exit, timeout and full-queue shutdown terminate cleanly.
+   - Check GitHub Actions for the exact new PR head SHA; do not infer success from missing runs.
 
-2. Review MCP process lifecycle and resource bounds
-   - Inspect stdout/stderr handling, child termination, response-size limits, timeout behavior and cleanup.
-   - Add regression tests for malformed/oversized output and process exit races.
+2. Review process supervision limits
+   - Consider startup timeout, total response budget, process resource limits and stderr observability without leaking provider secrets.
+   - Keep the current stdio protocol and dependency-free design.
 
 3. Design per-user provider authorization
    - Define OAuth account ownership and encrypted token storage before enabling any shared provider credential path.
