@@ -17,7 +17,8 @@ Updated: 2026-12-24
 
 ## Verification
 - PR #13/#14/#15 latest inspected heads had no workflow runs for pull_request and no combined status entries.
-- Current branch has not yet been opened as a PR; CI is not yet available.
+- PR #16 head SHA `7b83fafce6149ea60e3db55d242acc20d5548d4f`: no pull_request workflow runs and no combined status entries returned.
+- PR #16: bound MCP process configuration and response timeouts. Draft; latest head checked and no pull_request workflow runs or combined status entries were returned.
 - Local test execution is unavailable in this session.
 
 ## Security boundaries
