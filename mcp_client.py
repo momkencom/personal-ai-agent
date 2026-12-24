@@ -72,7 +72,9 @@ def initialize(reader, writer, request_id=1):
 
 def list_tools(reader, writer, request_id=2):
     result = request(reader, writer, "tools/list", {}, request_id=request_id)
-    return result.get("tools", [])
+    if not isinstance(result, dict) or not isinstance(result.get("tools"), list):
+        raise MCPError("MCP tools/list returned an invalid result")
+    return result["tools"]
 
 def call_tool(reader, writer, name, arguments, request_id=3):
     if not isinstance(name, str) or not name:
