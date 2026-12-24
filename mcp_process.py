@@ -45,8 +45,8 @@ class MCPProcess:
             raise ValueError("invalid MCP environment")
         for key, value in child_env.items():
             if (not isinstance(key, str) or not key or key == "PATH" or
-                    not (key[0].isalpha() or key[0] == "_") or
-                    any(not (char.isalnum() or char == "_") for char in key) or
+                    not (key[0].isascii() and (key[0].isalpha() or key[0] == "_")) or
+                    any(not (char.isascii() and (char.isalnum() or char == "_")) for char in key) or
                     not isinstance(value, str) or "\0" in value):
                 raise ValueError("invalid MCP environment entry")
         if (isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or
