@@ -57,7 +57,7 @@ class MCPProcess:
         self.timeout = float(timeout)
         self.process = None
         self.messages = queue.Queue(maxsize=_QUEUE_CAPACITY)
-        self.reader = _QueueReader(self.messages, timeout)
+        self.reader = _QueueReader(self.messages, self.timeout)
         self.tools = []
         self._lock = threading.RLock()
         self._request_id = 2
