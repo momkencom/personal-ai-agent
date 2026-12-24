@@ -2,19 +2,17 @@
 
 ## Resume here
 1. Open repository momkencom/personal-ai-agent.
-2. Inspect branch fix/harden-mcp-json-rpc-response-parsing and the latest commit.
-3. Review the diffs in mcp_client.py and test_agent.py.
+2. Inspect branch fix/mcp-process-shutdown and its latest commit.
+3. Review mcp_process.py and the new MCPProcessTests in test_agent.py.
 4. Run `python -m unittest -v` in a real checkout. This session did not run local tests.
 5. Check GitHub Actions for the exact PR head SHA after opening the draft PR.
-6. Fix any failures before starting another feature.
+6. Fix any failures before starting provider authorization work.
 
 ## Current implementation scope
-- JSON-RPC response envelope validation.
-- Type-sensitive request ID correlation.
-- Safe validation of error objects.
-- Strictly validated notifications.
-- tools/list result-shape validation.
-- Regression tests for malformed responses.
+- JSON-RPC response envelope validation and type-sensitive request ID correlation (in the preceding PR branch).
+- Stop-aware bounded stdout queue writes and reader-thread shutdown.
+- Regression coverage for oversized output, early process exit and full-queue shutdown.
+- Read-only MCP tool invocation remains the only enabled execution policy.
 
 ## Do not
 - Merge any PR without explicit user approval.
