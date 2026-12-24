@@ -22,6 +22,10 @@ def notify(writer, method, params=None):
     _write(writer, message)
 
 def request(reader, writer, method, params=None, request_id=1):
+    if not isinstance(method, str) or not method:
+        raise ValueError("MCP method must be a non-empty string")
+    if isinstance(request_id, bool) or not isinstance(request_id, (str, int)):
+        raise ValueError("MCP request ID must be a string or integer")
     message = {"jsonrpc": "2.0", "id": request_id, "method": method}
     if params is not None:
         message["params"] = params
@@ -32,18 +36,29 @@ def request(reader, writer, method, params=None, request_id=1):
             raise MCPError("MCP server closed the connection")
         try:
             response = json.loads(line)
-        except json.JSONDecodeError:
+        except (json.JSONDecodeError, UnicodeDecodeError):
             raise MCPError("MCP server returned invalid JSON-RPC") from None
-        # Servers may send notifications while a request is in flight.
+        if not isinstance(response, dict) or response.get("jsonrpc") != "2.0":
+            raise MCPError("MCP server returned an invalid JSON-RPC envelope")
+        # Ignore valid server notifications while a request is in flight.
         if "id" not in response:
+            if not isinstance(response.get("method"), str) or not response["method"]:
+                raise MCPError("MCP server returned an invalid notification")
             continue
-        if response.get("id") != request_id:
+        response_id = response["id"]
+        if isinstance(response_id, bool) or not isinstance(response_id, (str, int)) or response_id != request_id or type(response_id) is not type(request_id):
             raise MCPError("MCP response ID does not match request")
-        if "error" in response:
+        has_error = "error" in response
+        has_result = "result" in response
+        if has_error == has_result:
+            raise MCPError("MCP response must contain exactly one of result or error")
+        if has_error:
             error = response["error"]
-            raise MCPError(str(error.get("message", "MCP request failed")))
-        if "result" not in response:
-            raise MCPError("MCP response has no result")
+            if (not isinstance(error, dict) or isinstance(error.get("code"), bool)
+                    or not isinstance(error.get("code"), int)
+                    or not isinstance(error.get("message"), str)):
+                raise MCPError("MCP server returned a malformed error object")
+            raise MCPError(error["message"] or "MCP request failed")
         return response["result"]
 
 def initialize(reader, writer, request_id=1):
