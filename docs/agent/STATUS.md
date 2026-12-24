@@ -11,6 +11,7 @@ Updated: 2026-12-24
 ## Recent implementation
 - PR #13: recursively preflight MCP tool input schemas and reject malformed nested constraints. Draft; CI status was not available at last inspection.
 - PR #14: harden MCP JSON-RPC response parsing, including envelope shape, type-sensitive IDs, error objects, notifications, and tools/list result validation. Draft; no workflow runs or combined status entries were returned for its recorded head SHA.
+- PR #15: harden MCP stdout reader shutdown. Draft; latest recorded implementation commit was checked and returned no pull_request workflow runs or combined status entries.
 - Current branch: harden MCP stdout reader shutdown. The reader now uses stop-aware bounded queue writes, shutdown joins the reader thread, and cleanup tolerates stream-close races. Added regression tests for oversized output, child exit before response, and a full-queue shutdown.
 - The new branch changes have not been executed locally; no test pass is claimed.
 
