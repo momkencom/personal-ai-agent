@@ -192,7 +192,7 @@ class MCPProcessTests(unittest.TestCase):
             (None, 10),
             ({"command": ["python"], "env": []}, 10),
             ({"command": ["python"], "env": {"BAD=NAME": "value"}}, 10),
-            ({"command": ["python"], "env": {"BAD": "value\\0"}}, 10),
+            ({"command": ["python"], "env": {"BAD": "value\0"}}, 10),
             ({"command": ["python"], "env": {"PATH": "/tmp"}}, 10),
             ({"command": ["python"], "env": {"NÄME": "value"}}, 10),
             ({"command": ["python"], "env": {}}, 0),
