@@ -187,6 +187,56 @@ class MCPProcessTests(unittest.TestCase):
         self.assertIsNone(server.process)
 
 
+    def test_oversized_stdout_line_fails_and_cleans_up_process(self):
+        script = "import sys\\nfor line in sys.stdin:\\n if 'initialize' in line: sys.stdout.write('x' * 1048577 + '\\\\n'); sys.stdout.flush()\\n"
+        server = mcp_process.MCPProcess(
+            {"command": [sys.executable, "-u", "-c", script], "env": {}},
+            timeout=2,
+        )
+        with self.assertRaisesRegex(mcp_client.MCPError, "line limit"):
+            server.start()
+        self.assertIsNone(server.process)
+        self.assertFalse(server._reader_thread.is_alive())
+
+    def test_process_exit_before_response_is_reported_and_cleaned_up(self):
+        script = "import sys\\nsys.stdin.readline()\\n"
+        server = mcp_process.MCPProcess(
+            {"command": [sys.executable, "-u", "-c", script], "env": {}},
+            timeout=2,
+        )
+        with self.assertRaisesRegex(mcp_client.MCPError, "closed the connection"):
+            server.start()
+        self.assertIsNone(server.process)
+        self.assertFalse(server._reader_thread.is_alive())
+
+    def test_close_unblocks_reader_when_bounded_queue_is_full(self):
+        script = (
+            "import json,sys\\n"
+            "for line in sys.stdin:\\n"
+            " m=json.loads(line)\\n"
+            " if m['method']=='initialize': r={'protocolVersion':'2025-03-26'}\\n"
+            " elif m['method']=='tools/list': r={'tools':[]}\\n"
+            " else: continue\\n"
+            " if 'id' in m: print(json.dumps({'jsonrpc':'2.0','id':m['id'],'result':r}),flush=True)\\n"
+            " if m['method']=='tools/list':\\n"
+            "  [print(json.dumps({'jsonrpc':'2.0','method':'notifications/progress','params':{}}),flush=True) for _ in range(40)]\\n"
+        )
+        server = mcp_process.MCPProcess(
+            {"command": [sys.executable, "-u", "-c", script], "env": {}},
+            timeout=2,
+        )
+        self.assertEqual(server.start(), [])
+        # Let the child fill the bounded queue and block the stdout reader.
+        import time
+        deadline = time.monotonic() + 2
+        while server.messages.qsize() < 8 and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertEqual(server.messages.qsize(), 8)
+        server.close()
+        self.assertIsNone(server.process)
+        self.assertFalse(server._reader_thread.is_alive())
+
+
 class MCPRegistryTests(unittest.TestCase):
     def test_resolves_admin_command_and_environment_aliases(self):
         import mcp_registry
