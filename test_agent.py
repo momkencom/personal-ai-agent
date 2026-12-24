@@ -194,12 +194,14 @@ class MCPProcessTests(unittest.TestCase):
             ({"command": ["python"], "env": {"BAD=NAME": "value"}}, 10),
             ({"command": ["python"], "env": {"BAD": "value\0"}}, 10),
             ({"command": ["python"], "env": {"PATH": "/tmp"}}, 10),
+            ({"command": ["python"], "env": {"path": "/tmp"}}, 10),
             ({"command": ["python"], "env": {"NÄME": "value"}}, 10),
             ({"command": ["python"], "env": {}}, 0),
             ({"command": ["python"], "env": {}}, -1),
             ({"command": ["python"], "env": {}}, float("inf")),
             ({"command": ["python"], "env": {}}, float("nan")),
             ({"command": ["python"], "env": {}}, 301),
+            ({"command": ["python"], "env": {}}, 10 ** 1000),
             ({"command": ["python"], "env": {}}, True),
         ]
         for spec, timeout in invalid_cases:
