@@ -2,16 +2,15 @@
 
 Prioritized backlog; update after each verified increment.
 
-1. Verify MCP protocol and process lifecycle changes
+1. Verify MCP protocol, process lifecycle and configuration bounds
    - Run `python -m unittest -v` in a real checkout.
-   - Confirm valid initialize/tools/list/tools/call flows still work.
-   - Confirm malformed JSON-RPC envelopes, mismatched IDs, malformed errors and invalid tools/list results fail closed.
-   - Confirm oversized stdout lines, early child exit, timeout and full-queue shutdown terminate cleanly.
-   - Check GitHub Actions for the exact new PR head SHA; do not infer success from missing runs.
+   - Verify malformed JSON-RPC responses and invalid schemas fail closed.
+   - Verify oversized output, early child exit, timeout, full-queue shutdown and invalid process settings.
+   - Check GitHub Actions for exact PR head SHAs; missing runs are not a pass.
 
-2. Review process supervision limits
-   - Consider startup timeout, total response budget, process resource limits and stderr observability without leaking provider secrets.
-   - Keep the current stdio protocol and dependency-free design.
+2. Review remaining process supervision limits
+   - Consider process-tree termination, CPU/memory limits and safe diagnostics without leaking provider secrets.
+   - Keep stdio framing, bounded queues, and read-only execution.
 
 3. Design per-user provider authorization
    - Define OAuth account ownership and encrypted token storage before enabling any shared provider credential path.
@@ -22,9 +21,8 @@ Prioritized backlog; update after each verified increment.
    - Distinguish catalog installation from provider authorization.
 
 5. Production readiness
-   - Add deployment controls, CSRF/session hardening, MFA/recovery plan, distributed rate limiting, observability and backup/restore procedures.
-   - Keep localhost-only deployment guidance until security review is complete.
+   - Add CSRF/session hardening, MFA/recovery plan, distributed rate limiting, observability and backup/restore procedures.
 
 ## Blockers
 - No confirmed per-user OAuth credential flow or encrypted credential store.
-- No local repository execution environment was established in this session; test results must come from an actual local run or GitHub Actions.
+- No local repository execution environment was established in this session; test results must come from a real local run or GitHub Actions.

@@ -58,7 +58,7 @@ Example (replace commands and provide the referenced environment variables in th
 }
 ```
 
-The registry loader validates and resolves configuration only. `mcp_process.py` can start one trusted stdio server with `shell=False`, bounded response lines, response timeouts and deterministic shutdown; it discovers tools and permits calls only when a tool is explicitly annotated read-only. It is a library primitive, not wired to HTTP or marketplace installs. Do not configure untrusted commands. Per-user OAuth, encrypted credentials, write approvals and live provider integrations remain unimplemented.
+The registry loader validates and resolves configuration only. `mcp_process.py` can start one trusted stdio server with `shell=False`, a 1 MiB response-line limit, a bounded eight-message reader queue, and a configurable response timeout capped at 300 seconds. It validates child environment names and values, prevents child configuration from overriding `PATH`, and performs deterministic shutdown; it discovers tools and permits calls only when a tool is explicitly annotated read-only. It is a library primitive, not wired to HTTP or marketplace installs. Do not configure untrusted commands. Per-user OAuth, encrypted credentials, write approvals and live provider integrations remain unimplemented.
 
 
 ### MCP tool API (shared credentials opt-in)
