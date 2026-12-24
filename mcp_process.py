@@ -34,7 +34,7 @@ class MCPProcess:
     def __init__(self, spec, timeout=10):
         command, child_env = spec.get("command"), spec.get("env", {})
         if (not isinstance(command, (list, tuple)) or not command or
-                any(not isinstance(part, str) or not part or "\\0" in part for part in command)):
+                any(not isinstance(part, str) or not part or "\0" in part for part in command)):
             raise ValueError("invalid trusted MCP command")
         if not isinstance(child_env, dict):
             raise ValueError("invalid MCP environment")
