@@ -1,4 +1,5 @@
 """Bounded-lifecycle supervisor for trusted MCP stdio servers."""
+import math
 import os
 import queue
 import subprocess
@@ -9,6 +10,8 @@ import mcp_client
 _MAX_LINE = 1_048_576
 _EOF = object()
 _QUEUE_POLL_INTERVAL = 0.1
+_MAX_TIMEOUT = 300
+_QUEUE_CAPACITY = 8
 
 
 class _QueueReader:
@@ -32,17 +35,28 @@ class MCPProcess:
     """One serialized MCP session; caller owns and must close the process."""
 
     def __init__(self, spec, timeout=10):
+        if not isinstance(spec, dict):
+            raise ValueError("invalid trusted MCP server specification")
         command, child_env = spec.get("command"), spec.get("env", {})
         if (not isinstance(command, (list, tuple)) or not command or
                 any(not isinstance(part, str) or not part or "\0" in part for part in command)):
             raise ValueError("invalid trusted MCP command")
         if not isinstance(child_env, dict):
             raise ValueError("invalid MCP environment")
+        for key, value in child_env.items():
+            if (not isinstance(key, str) or not key or key == "PATH" or
+                    not (key[0].isalpha() or key[0] == "_") or
+                    any(not (char.isalnum() or char == "_") for char in key) or
+                    not isinstance(value, str) or "\0" in value):
+                raise ValueError("invalid MCP environment entry")
+        if (isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or
+                not math.isfinite(timeout) or timeout <= 0 or timeout > _MAX_TIMEOUT):
+            raise ValueError("MCP timeout must be greater than zero and at most 300 seconds")
         self.command = tuple(command)
         self.env = {"PATH": os.environ.get("PATH", ""), **child_env}
-        self.timeout = timeout
+        self.timeout = float(timeout)
         self.process = None
-        self.messages = queue.Queue(maxsize=8)
+        self.messages = queue.Queue(maxsize=_QUEUE_CAPACITY)
         self.reader = _QueueReader(self.messages, timeout)
         self.tools = []
         self._lock = threading.RLock()
@@ -55,7 +69,7 @@ class MCPProcess:
             if self.process is not None:
                 return self.tools
             # A closed instance can be started again with a fresh bounded channel.
-            self.messages = queue.Queue(maxsize=8)
+            self.messages = queue.Queue(maxsize=_QUEUE_CAPACITY)
             self.reader = _QueueReader(self.messages, self.timeout)
             self._stop_reader = threading.Event()
             try:
