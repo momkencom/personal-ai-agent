@@ -151,6 +151,13 @@ class MCPProcess:
             reader_thread = self._reader_thread
             if reader_thread and reader_thread is not threading.current_thread():
                 reader_thread.join(timeout=1)
+                if reader_thread.is_alive() and process.stdout:
+                    # Closing the pipe is a final unblock attempt after child termination.
+                    try:
+                        process.stdout.close()
+                    except (OSError, ValueError):
+                        pass
+                    reader_thread.join(timeout=1)
             if process.stdout and (not reader_thread or not reader_thread.is_alive()):
                 try:
                     process.stdout.close()
