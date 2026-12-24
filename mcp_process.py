@@ -8,6 +8,7 @@ import mcp_client
 
 _MAX_LINE = 1_048_576
 _EOF = object()
+_QUEUE_POLL_INTERVAL = 0.1
 
 
 class _QueueReader:
@@ -33,7 +34,7 @@ class MCPProcess:
     def __init__(self, spec, timeout=10):
         command, child_env = spec.get("command"), spec.get("env", {})
         if (not isinstance(command, (list, tuple)) or not command or
-                any(not isinstance(part, str) or not part or "\0" in part for part in command)):
+                any(not isinstance(part, str) or not part or "\\0" in part for part in command)):
             raise ValueError("invalid trusted MCP command")
         if not isinstance(child_env, dict):
             raise ValueError("invalid MCP environment")
@@ -46,19 +47,32 @@ class MCPProcess:
         self.tools = []
         self._lock = threading.RLock()
         self._request_id = 2
+        self._stop_reader = threading.Event()
+        self._reader_thread = None
 
     def start(self):
         with self._lock:
             if self.process is not None:
                 return self.tools
+            # A closed instance can be started again with a fresh bounded channel.
+            self.messages = queue.Queue(maxsize=8)
+            self.reader = _QueueReader(self.messages, self.timeout)
+            self._stop_reader = threading.Event()
             try:
                 self.process = subprocess.Popen(
                     self.command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                     stderr=subprocess.DEVNULL, text=True, encoding="utf-8",
                     bufsize=1, shell=False, env=self.env)
             except OSError:
+                self.process = None
                 raise mcp_client.MCPError("could not start configured MCP server") from None
-            threading.Thread(target=self._read_output, daemon=True).start()
+            self._reader_thread = threading.Thread(
+                target=self._read_output,
+                args=(self.process.stdout, self._stop_reader),
+                name="mcp-stdout-reader",
+                daemon=True,
+            )
+            self._reader_thread.start()
             try:
                 mcp_client.initialize(self.reader, self.process.stdin, request_id=1)
                 self.tools = mcp_client.list_tools(self.reader, self.process.stdin, request_id=2)
@@ -69,20 +83,37 @@ class MCPProcess:
                 self.close()
                 raise
 
-    def _read_output(self):
+    def _enqueue(self, item, stop_event):
+        while not stop_event.is_set():
+            try:
+                self.messages.put(item, timeout=_QUEUE_POLL_INTERVAL)
+                return True
+            except queue.Full:
+                continue
+        return False
+
+    def _read_output(self, stdout, stop_event):
         try:
-            while self.process and self.process.stdout:
-                line = self.process.stdout.readline(_MAX_LINE + 1)
+            while not stop_event.is_set():
+                line = stdout.readline(_MAX_LINE + 1)
                 if not line:
                     break
                 if len(line) > _MAX_LINE or not line.endswith("\n"):
-                    self.messages.put(mcp_client.MCPError("MCP server response exceeded the line limit"))
+                    self._enqueue(
+                        mcp_client.MCPError("MCP server response exceeded the line limit"),
+                        stop_event,
+                    )
                     break
-                self.messages.put(line)
-        except (OSError, UnicodeError) as error:
-            self.messages.put(mcp_client.MCPError("MCP server output could not be read"))
+                if not self._enqueue(line, stop_event):
+                    return
+        except (OSError, UnicodeError, ValueError):
+            if not stop_event.is_set():
+                self._enqueue(
+                    mcp_client.MCPError("MCP server output could not be read"),
+                    stop_event,
+                )
         finally:
-            self.messages.put(_EOF)
+            self._enqueue(_EOF, stop_event)
 
     def call_read_only(self, name, arguments):
         with self._lock:
@@ -102,20 +133,29 @@ class MCPProcess:
             process, self.process = self.process, None
             if process is None:
                 return
+            self._stop_reader.set()
             if process.stdin:
                 try:
                     process.stdin.close()
-                except OSError:
+                except (OSError, ValueError):
                     pass
             if process.poll() is None:
-                process.terminate()
                 try:
+                    process.terminate()
                     process.wait(timeout=2)
                 except subprocess.TimeoutExpired:
                     process.kill()
-                    process.wait(timeout=2)
-            if process.stdout:
-                process.stdout.close()
+                    process.wait()
+                except OSError:
+                    pass
+            reader_thread = self._reader_thread
+            if reader_thread and reader_thread is not threading.current_thread():
+                reader_thread.join(timeout=1)
+            if process.stdout and (not reader_thread or not reader_thread.is_alive()):
+                try:
+                    process.stdout.close()
+                except (OSError, ValueError):
+                    pass
 
     def __enter__(self):
         self.start()
