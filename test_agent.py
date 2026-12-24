@@ -36,6 +36,37 @@ class MCPClientTests(unittest.TestCase):
         self.assertEqual(mcp_client.list_tools(reader, writer), [{"name":"search"}])
         self.assertEqual(mcp_client.call_tool(reader, writer, "search", {"q":"test"}, 8)["content"][0]["text"], "ok")
 
+    def test_json_rpc_rejects_non_object_and_invalid_envelopes(self):
+        malformed = (
+            None, [], "not an object", 7,
+            {"jsonrpc": "1.0", "id": 1, "result": {}},
+            {"jsonrpc": "2.0", "id": 1},
+            {"jsonrpc": "2.0", "id": 1, "result": {}, "error": {}},
+            {"jsonrpc": "2.0", "id": 1, "error": {"code": "bad", "message": "no"}},
+            {"jsonrpc": "2.0", "id": 1, "error": {"code": 1, "message": 7}},
+            {"jsonrpc": "2.0", "id": True, "result": {}},
+        )
+        for payload in malformed:
+            reader = io.StringIO(json.dumps(payload) + "\\n")
+            with self.subTest(payload=payload), self.assertRaises(mcp_client.MCPError):
+                mcp_client.request(reader, io.StringIO(), "tools/list", {}, request_id=1)
+
+    def test_json_rpc_ignores_only_well_formed_notifications(self):
+        reader = io.StringIO(
+            json.dumps({"jsonrpc": "2.0", "method": "notifications/progress", "params": {"progress": 1}}) + "\\n" +
+            json.dumps({"jsonrpc": "2.0", "id": 1, "result": {"ok": True}}) + "\\n")
+        self.assertEqual(mcp_client.request(reader, io.StringIO(), "tools/list", {}), {"ok": True})
+        for payload in ({"jsonrpc": "2.0"}, {"jsonrpc": "2.0", "method": ""}):
+            with self.subTest(payload=payload), self.assertRaises(mcp_client.MCPError):
+                mcp_client.request(io.StringIO(json.dumps(payload) + "\\n"), io.StringIO(), "tools/list", {})
+
+    def test_json_rpc_request_ids_are_type_sensitive(self):
+        payload = {"jsonrpc": "2.0", "id": True, "result": {}}
+        with self.assertRaisesRegex(mcp_client.MCPError, "ID does not match"):
+            mcp_client.request(io.StringIO(json.dumps(payload) + "\\n"), io.StringIO(), "tools/list", {}, request_id=1)
+        with self.assertRaises(ValueError):
+            mcp_client.request(io.StringIO(), io.StringIO(), "tools/list", {}, request_id=True)
+
     def test_mcp_errors_and_invalid_arguments(self):
         reader = io.StringIO(json.dumps({"jsonrpc":"2.0","id":1,"error":{"message":"denied"}}) + "\n")
         with self.assertRaisesRegex(mcp_client.MCPError, "denied"):
